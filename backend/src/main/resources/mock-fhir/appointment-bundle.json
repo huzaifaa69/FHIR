@@ -1,0 +1,43 @@
+{
+  "resourceType": "Bundle",
+  "type": "searchset",
+  "total": 2,
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "Appointment",
+        "id": "mock-appt-1",
+        "status": "booked",
+        "description": "Annual Physical",
+        "start": "2024-11-01T09:00:00Z",
+        "end": "2024-11-01T09:30:00Z",
+        "participant": [
+          {
+            "actor": {
+              "reference": "Patient/mock-patient-1"
+            },
+            "status": "accepted"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Appointment",
+        "id": "mock-appt-2",
+        "status": "booked",
+        "description": "Follow-up",
+        "start": "2024-12-15T10:00:00Z",
+        "end": "2024-12-15T10:30:00Z",
+        "participant": [
+          {
+            "actor": {
+              "reference": "Patient/mock-patient-2"
+            },
+            "status": "accepted"
+          }
+        ]
+      }
+    }
+  ]
+}

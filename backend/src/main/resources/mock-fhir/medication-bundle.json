@@ -1,0 +1,59 @@
+{
+  "resourceType": "Bundle",
+  "type": "searchset",
+  "total": 2,
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "mock-med-1",
+        "status": "active",
+        "intent": "order",
+        "medicationCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+              "code": "197197",
+              "display": "Amoxicillin 250 MG Oral Capsule"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "Patient/mock-patient-1"
+        },
+        "authoredOn": "2023-10-01T10:20:00Z",
+        "dosageInstruction": [
+          {
+            "text": "Take 1 capsule by mouth 3 times a day for 7 days"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "mock-med-2",
+        "status": "active",
+        "intent": "order",
+        "medicationCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+              "code": "855332",
+              "display": "Warfarin Sodium 5 MG Oral Tablet"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "Patient/mock-patient-2"
+        },
+        "authoredOn": "2024-05-15T14:30:00Z",
+        "dosageInstruction": [
+          {
+            "text": "Take 1 tablet by mouth daily"
+          }
+        ]
+      }
+    }
+  ]
+}

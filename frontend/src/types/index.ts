@@ -1,0 +1,80 @@
+export interface User {
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  roles: string[];
+}
+
+export interface Patient {
+  id: string;
+  fhirId: string;
+  firstName: string;
+  lastName: string;
+  birthDate: string;
+  gender: string;
+  active: boolean;
+}
+
+export interface Encounter {
+  id: string;
+  fhirId: string;
+  status: string;
+  startTime: string;
+  endTime: string;
+}
+
+export interface Observation {
+  id: string;
+  fhirId: string;
+  category: string;
+  code: string;
+  codeDisplay: string;
+  value: string;
+  unit: string;
+  effectiveTime: string;
+}
+
+export interface Appointment {
+  id: string;
+  fhirId: string;
+  status: string;
+  description: string;
+  startTime: string;
+  endTime: string;
+}
+
+export interface Medication {
+  id: string;
+  fhirId: string;
+  status: string;
+  medicationCode: string;
+  medicationDisplay: string;
+  authoredOn: string;
+}
+
+export interface PagedResponse<T> {
+  content: T[];
+  totalElements: number;
+  totalPages: number;
+  size: number;
+  number: number;
+}
+
+export interface AiSourceReference {
+  resourceType: string;
+  resourceId: string;
+}
+
+export interface AiSummaryResponse {
+  patientId: string;
+  summary: string;
+  sources: AiSourceReference[];
+  generatedBy: string;
+  grounded: boolean;
+  generatedAt: string;
+}
+
+export interface AiSummaryRequest {
+  question?: string;
+}

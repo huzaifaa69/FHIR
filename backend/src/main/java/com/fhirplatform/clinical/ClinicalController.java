@@ -1,0 +1,64 @@
+package com.fhirplatform.clinical;
+
+import com.fhirplatform.appointment.Appointment;
+import com.fhirplatform.encounter.Encounter;
+import com.fhirplatform.medication.Medication;
+import com.fhirplatform.observation.Observation;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/patients/{patientId}/clinical")
+@Tag(name = "Clinical Data", description = "Clinical data management APIs for a patient")
+@SecurityRequirement(name = "bearerAuth")
+public class ClinicalController {
+
+    private final ClinicalService clinicalService;
+
+    public ClinicalController(ClinicalService clinicalService) {
+        this.clinicalService = clinicalService;
+    }
+
+    @GetMapping("/encounters")
+    @PreAuthorize("hasRole('STAFF') or hasRole('ADMIN')")
+    @Operation(summary = "Get encounters", description = "List all encounters for a patient.")
+    public ResponseEntity<List<Encounter>> getEncounters(@PathVariable UUID patientId) {
+        return ResponseEntity.ok(clinicalService.getEncounters(patientId));
+    }
+
+    @GetMapping("/observations")
+    @PreAuthorize("hasRole('STAFF') or hasRole('ADMIN')")
+    @Operation(summary = "Get observations", description = "List all observations (vitals/labs) for a patient.")
+    public ResponseEntity<List<Observation>> getObservations(@PathVariable UUID patientId) {
+        return ResponseEntity.ok(clinicalService.getObservations(patientId));
+    }
+
+    @GetMapping("/appointments")
+    @PreAuthorize("hasRole('STAFF') or hasRole('ADMIN')")
+    @Operation(summary = "Get appointments", description = "List all appointments for a patient.")
+    public ResponseEntity<List<Appointment>> getAppointments(@PathVariable UUID patientId) {
+        return ResponseEntity.ok(clinicalService.getAppointments(patientId));
+    }
+
+    @GetMapping("/medications")
+    @PreAuthorize("hasRole('STAFF') or hasRole('ADMIN')")
+    @Operation(summary = "Get medications", description = "List all medication requests for a patient.")
+    public ResponseEntity<List<Medication>> getMedications(@PathVariable UUID patientId) {
+        return ResponseEntity.ok(clinicalService.getMedications(patientId));
+    }
+
+    @PostMapping("/sync")
+    @PreAuthorize("hasRole('STAFF') or hasRole('ADMIN')")
+    @Operation(summary = "Force sync clinical data", description = "Fetches the latest clinical data from FHIR and updates local cache.")
+    public ResponseEntity<Void> syncClinicalData(@PathVariable UUID patientId) {
+        clinicalService.syncClinicalData(patientId);
+        return ResponseEntity.ok().build();
+    }
+}

@@ -1,0 +1,105 @@
+# ============================================================
+# FHIR Patient Insights Platform — Base Configuration
+# ============================================================
+# Profile-specific overrides: application-dev.yml, application-test.yml
+# All sensitive values must come from environment variables.
+# ============================================================
+
+server:
+  port: ${SERVER_PORT:8080}
+  servlet:
+    context-path: /
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
+
+spring:
+  application:
+    name: fhir-patient-insights
+
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:fhirplatform}
+    username: ${DB_USERNAME:fhirplatform}
+    password: ${DB_PASSWORD:fhirplatform_dev}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+      minimum-idle: 2
+      connection-timeout: 20000
+      idle-timeout: 300000
+      max-lifetime: 1200000
+      pool-name: fhir-hikari-pool
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
+        jdbc:
+          time_zone: UTC
+        default_schema: public
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+    validate-on-migrate: true
+
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+      indent-output: false
+    deserialization:
+      fail-on-unknown-properties: false
+    default-property-inclusion: non_null
+    date-format: com.fasterxml.jackson.databind.util.StdDateFormat
+    time-zone: UTC
+
+# ---------- Actuator ----------
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+      base-path: /actuator
+  endpoint:
+    health:
+      show-details: when-authorized
+      probes:
+        enabled: true
+  info:
+    env:
+      enabled: true
+
+info:
+  app:
+    name: FHIR Patient Insights Platform
+    version: 0.1.0
+    description: Healthcare interoperability prototype using synthetic data
+    disclaimer: Not certified for HIPAA, ONC, or production clinical use
+
+# ---------- FHIR Provider ----------
+fhir:
+  provider: ${FHIR_PROVIDER:mock}
+
+# ---------- OpenAPI ----------
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    tags-sorter: alpha
+    operations-sorter: method
+
+# ---------- Custom Application Properties ----------
+app:
+  jwt:
+    secret: ${JWT_SECRET:this-is-a-default-jwt-secret-key-that-must-be-changed-in-production}
+    access-expiration-ms: 900000     # 15 minutes
+    refresh-expiration-ms: 86400000  # 24 hours
+  security:
+    max-login-attempts: 5
+    lock-duration-minutes: 15

@@ -1,0 +1,45 @@
+{
+  "resourceType": "Bundle",
+  "type": "searchset",
+  "total": 2,
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "mock-encounter-1",
+        "status": "finished",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "AMB",
+          "display": "ambulatory"
+        },
+        "subject": {
+          "reference": "Patient/mock-patient-1"
+        },
+        "period": {
+          "start": "2023-10-01T10:00:00Z",
+          "end": "2023-10-01T10:30:00Z"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "mock-encounter-2",
+        "status": "finished",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "AMB",
+          "display": "ambulatory"
+        },
+        "subject": {
+          "reference": "Patient/mock-patient-2"
+        },
+        "period": {
+          "start": "2024-05-15T14:00:00Z",
+          "end": "2024-05-15T14:45:00Z"
+        }
+      }
+    }
+  ]
+}

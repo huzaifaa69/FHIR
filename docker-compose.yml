@@ -1,0 +1,63 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: fhir-postgres
+    environment:
+      POSTGRES_DB: ${DB_NAME:-fhirplatform}
+      POSTGRES_USER: ${DB_USERNAME:-fhirplatform}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-fhirplatform_dev}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-fhirplatform} -d ${DB_NAME:-fhirplatform}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - fhir-network
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: fhir-backend
+    environment:
+      - SPRING_PROFILES_ACTIVE=prod
+      - DB_HOST=db
+      - DB_PORT=5432
+      - DB_NAME=${DB_NAME:-fhirplatform}
+      - DB_USERNAME=${DB_USERNAME:-fhirplatform}
+      - DB_PASSWORD=${DB_PASSWORD:-fhirplatform_dev}
+      - JWT_SECRET=${JWT_SECRET:-this-is-a-default-jwt-secret-key-that-must-be-changed-in-production}
+      - FHIR_PROVIDER=${FHIR_PROVIDER:-mock}
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-llama3.1:8b}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - fhir-network
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: fhir-frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+    networks:
+      - fhir-network
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+
+networks:
+  fhir-network:
+    driver: bridge

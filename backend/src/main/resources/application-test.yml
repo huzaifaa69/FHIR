@@ -1,0 +1,35 @@
+# ============================================================
+# Test profile — H2 in-memory database for unit tests
+# ============================================================
+# Integration tests with Testcontainers override this via @DynamicPropertySource.
+
+spring:
+  datasource:
+    url: jdbc:h2:mem:fhirplatform_test;DB_CLOSE_DELAY=-1;MODE=PostgreSQL
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    database-platform: org.hibernate.dialect.H2Dialect
+
+  flyway:
+    enabled: false
+
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
+      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
+
+logging:
+  level:
+    root: WARN
+    com.fhirplatform: DEBUG
+
+app:
+  jwt:
+    secret: test-secret-key-that-is-at-least-32-bytes-long
+    access-expiration-ms: 900000
+    refresh-expiration-ms: 86400000
