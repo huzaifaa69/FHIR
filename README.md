@@ -16,30 +16,24 @@ The FHIR Patient Insights Platform is a robust healthcare interoperability proto
 ## Architecture Diagram
 ```mermaid
 flowchart TD
-    User([User Browser]) -->|HTTPS| Nginx[Nginx Reverse Proxy]
-    
-    subgraph Frontend
-        Nginx -->|Serves| React[React SPA (Vite)]
-    end
-    
-    subgraph Backend Container
-        Nginx -->|Proxies /api| SpringBoot[Spring Boot 3 (Java 21)]
-        SpringBoot --> Security[JWT & RBAC Security]
-        Security --> ClinicalService[Clinical Data Service]
-        ClinicalService --> FhirFactory[FHIR Provider Factory]
-        Security --> PatientAiService[Patient AI Service]
-        PatientAiService --> ContextBuilder[Patient Context Builder]
-        PatientAiService --> LlmProvider[LLM Provider Abstraction]
-    end
-    
-    subgraph External Dependencies
-        FhirFactory -->|FHIR API| MockFhir[Mock FHIR Provider]
-        FhirFactory -.->|FHIR API| ModMed[ModMed FHIR Adapter]
-        ClinicalService <--> Postgres[(PostgreSQL)]
-        LlmProvider <--> Ollama[Ollama / Llama 3.1 8B]
-    end
-    
-    style ModMed stroke-dasharray: 5 5
+    U["User Browser"] -->|HTTPS| N["Nginx Reverse Proxy"]
+
+    N -->|Serves| R["React SPA - Vite"]
+    N -->|Proxies /api| S["Spring Boot 3 - Java 21"]
+
+    S --> SEC["JWT and RBAC Security"]
+    SEC --> C["Clinical Data Service"]
+    SEC --> AI["Patient AI Service"]
+
+    C --> F["FHIR Provider Factory"]
+    C --> DB[("PostgreSQL")]
+
+    F -->|FHIR API| M["Mock FHIR Provider"]
+    F -.->|FHIR API| MM["ModMed FHIR Adapter"]
+
+    AI --> CB["Patient Context Builder"]
+    AI --> LP["LLM Provider Abstraction"]
+    LP <--> O["Ollama - Llama 3.1 8B"]
 ```
 
 ## Technology Stack

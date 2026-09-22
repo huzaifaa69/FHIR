@@ -80,20 +80,11 @@ flowchart TD
 The AI module never queries the database or FHIR directly. It only receives data explicitly handed to it by authorized services.
 
 ```mermaid
-sequenceDiagram
-    participant Frontend
-    participant AiController
-    participant AuthCheck[IDOR Check]
-    participant Context[PatientContextBuilder]
-    participant LLM[Ollama Llama 3.1]
-    
-    Frontend->>AiController: POST /ai/summary
-    AiController->>AuthCheck: Verify Access
-    AuthCheck-->>AiController: Authorized
-    AiController->>Context: buildContext(patientId)
-    Context-->>AiController: Formatted String + Resource IDs
-    AiController->>LLM: Generate Summary (Strict System Prompt)
-    LLM-->>AiController: Markdown Summary
-    AiController->>AiController: Log Audit Event (No PHI)
-    AiController-->>Frontend: Summary + Authoritative Source IDs
+flowchart LR
+    Client["React Browser Client"] -->|HTTPS| Nginx["Nginx Reverse Proxy"]
+    Nginx -->|Serves| Static["Static Assets"]
+    Nginx -->|Proxies /api| Spring["Spring Boot API"]
+    Spring --> DB[("PostgreSQL")]
+    Spring --> FHIR["FHIR EHR Provider"]
+    Spring --> AI["Ollama LLM"]
 ```
