@@ -10,7 +10,7 @@ COPY src src
 
 # Make gradlew executable and build the application (skip tests in Docker build)
 RUN chmod +x ./gradlew
-RUN ./gradlew bootJar -x test
+RUN ./gradlew bootJar -x test --no-daemon
 
 # Runtime stage
 FROM eclipse-temurin:21-jre-alpine

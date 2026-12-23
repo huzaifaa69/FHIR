@@ -70,6 +70,9 @@ management:
       show-details: when-authorized
       probes:
         enabled: true
+  health:
+    redis:
+      enabled: false
   info:
     env:
       enabled: true
