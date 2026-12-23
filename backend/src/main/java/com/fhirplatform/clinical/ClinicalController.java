@@ -4,11 +4,13 @@ import com.fhirplatform.appointment.Appointment;
 import com.fhirplatform.encounter.Encounter;
 import com.fhirplatform.medication.Medication;
 import com.fhirplatform.observation.Observation;
+import com.fhirplatform.security.PatientAuthorizationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -21,43 +23,50 @@ import java.util.UUID;
 public class ClinicalController {
 
     private final ClinicalService clinicalService;
+    private final PatientAuthorizationService authorizationService;
 
-    public ClinicalController(ClinicalService clinicalService) {
+    public ClinicalController(ClinicalService clinicalService, PatientAuthorizationService authorizationService) {
         this.clinicalService = clinicalService;
+        this.authorizationService = authorizationService;
     }
 
     @GetMapping("/encounters")
     @PreAuthorize("hasRole('STAFF') or hasRole('ADMIN')")
     @Operation(summary = "Get encounters", description = "List all encounters for a patient.")
-    public ResponseEntity<List<Encounter>> getEncounters(@PathVariable UUID patientId) {
+    public ResponseEntity<List<Encounter>> getEncounters(@PathVariable UUID patientId, Authentication authentication) {
+        authorizationService.checkAccess(authentication.getName(), patientId);
         return ResponseEntity.ok(clinicalService.getEncounters(patientId));
     }
 
     @GetMapping("/observations")
     @PreAuthorize("hasRole('STAFF') or hasRole('ADMIN')")
     @Operation(summary = "Get observations", description = "List all observations (vitals/labs) for a patient.")
-    public ResponseEntity<List<Observation>> getObservations(@PathVariable UUID patientId) {
+    public ResponseEntity<List<Observation>> getObservations(@PathVariable UUID patientId, Authentication authentication) {
+        authorizationService.checkAccess(authentication.getName(), patientId);
         return ResponseEntity.ok(clinicalService.getObservations(patientId));
     }
 
     @GetMapping("/appointments")
     @PreAuthorize("hasRole('STAFF') or hasRole('ADMIN')")
     @Operation(summary = "Get appointments", description = "List all appointments for a patient.")
-    public ResponseEntity<List<Appointment>> getAppointments(@PathVariable UUID patientId) {
+    public ResponseEntity<List<Appointment>> getAppointments(@PathVariable UUID patientId, Authentication authentication) {
+        authorizationService.checkAccess(authentication.getName(), patientId);
         return ResponseEntity.ok(clinicalService.getAppointments(patientId));
     }
 
     @GetMapping("/medications")
     @PreAuthorize("hasRole('STAFF') or hasRole('ADMIN')")
     @Operation(summary = "Get medications", description = "List all medication requests for a patient.")
-    public ResponseEntity<List<Medication>> getMedications(@PathVariable UUID patientId) {
+    public ResponseEntity<List<Medication>> getMedications(@PathVariable UUID patientId, Authentication authentication) {
+        authorizationService.checkAccess(authentication.getName(), patientId);
         return ResponseEntity.ok(clinicalService.getMedications(patientId));
     }
 
     @PostMapping("/sync")
     @PreAuthorize("hasRole('STAFF') or hasRole('ADMIN')")
     @Operation(summary = "Force sync clinical data", description = "Fetches the latest clinical data from FHIR and updates local cache.")
-    public ResponseEntity<Void> syncClinicalData(@PathVariable UUID patientId) {
+    public ResponseEntity<Void> syncClinicalData(@PathVariable UUID patientId, Authentication authentication) {
+        authorizationService.checkAccess(authentication.getName(), patientId);
         clinicalService.syncClinicalData(patientId);
         return ResponseEntity.ok().build();
     }

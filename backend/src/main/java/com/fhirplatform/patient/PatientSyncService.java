@@ -1,7 +1,6 @@
 package com.fhirplatform.patient;
 
-import com.fhirplatform.encounter.Encounter;
-import com.fhirplatform.encounter.EncounterRepository;
+import com.fhirplatform.common.exception.ResourceNotFoundException;
 import com.fhirplatform.fhir.client.FhirProviderClient;
 import com.fhirplatform.fhir.client.FhirProviderFactory;
 import com.fhirplatform.fhir.mapper.PatientMapper;
@@ -49,7 +48,7 @@ public class PatientSyncService {
         Optional<org.hl7.fhir.r4.model.Patient> fhirPatientOpt = client.getPatient(fhirId);
         
         if (fhirPatientOpt.isEmpty()) {
-            throw new IllegalArgumentException("Patient not found in FHIR provider with ID: " + fhirId);
+            throw new ResourceNotFoundException("Patient not found");
         }
 
         org.hl7.fhir.r4.model.Patient fhirPatient = fhirPatientOpt.get();

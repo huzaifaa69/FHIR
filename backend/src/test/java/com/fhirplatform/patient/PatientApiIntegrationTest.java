@@ -1,6 +1,6 @@
 package com.fhirplatform.patient;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fhirplatform.security.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -9,14 +9,12 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
-
-import java.time.LocalDate;
+import org.springframework.transaction.annotation.Transactional;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -30,15 +28,40 @@ class PatientApiIntegrationTest {
     @Autowired
     private PatientRepository patientRepository;
 
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private RoleRepository roleRepository;
+
+    @Autowired
+    private UserPatientAssignmentRepository assignmentRepository;
+
     @BeforeEach
     void setup() {
+        assignmentRepository.deleteAllInBatch();
         patientRepository.deleteAllInBatch();
+
+        Role adminRole = roleRepository.findByName("ADMIN")
+                .orElseGet(() -> roleRepository.save(new Role("ADMIN", "Admin")));
+        Role staffRole = roleRepository.findByName("STAFF")
+                .orElseGet(() -> roleRepository.save(new Role("STAFF", "Staff")));
+
+        if (userRepository.findByEmail("admin@test.com").isEmpty()) {
+            User admin = new User("admin@test.com", "hash", "Admin", "User");
+            admin.addRole(adminRole);
+            userRepository.save(admin);
+        }
+        if (userRepository.findByEmail("staff@test.com").isEmpty()) {
+            User staff = new User("staff@test.com", "hash", "Staff", "User");
+            staff.addRole(staffRole);
+            userRepository.save(staff);
+        }
     }
 
     @Test
-    @WithMockUser(roles = "STAFF")
+    @WithMockUser(username = "admin@test.com", roles = "ADMIN")
     void syncAndGetPatientFlow() throws Exception {
-        // 1. Sync mock patient 1
         String fhirId = "mock-patient-1";
         mockMvc.perform(post("/api/patients/fhir/" + fhirId + "/sync"))
                 .andExpect(status().isOk())
@@ -46,21 +69,18 @@ class PatientApiIntegrationTest {
                 .andExpect(jsonPath("$.firstName").value("John"))
                 .andExpect(jsonPath("$.id").isNotEmpty());
 
-        // 2. List patients
         mockMvc.perform(get("/api/patients"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].fhirId").value(fhirId));
 
-        // 3. Get specific patient by fhir id
         mockMvc.perform(get("/api/patients/fhir/" + fhirId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.firstName").value("John"));
     }
 
     @Test
-    @WithMockUser(roles = "STAFF")
+    @WithMockUser(username = "staff@test.com", roles = "STAFF")
     void bulkSyncMasterPatientIndex() throws Exception {
-        // Since mock provider has a few mock patients, this should sync them
         mockMvc.perform(post("/api/patients/sync"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.synced").isNumber());

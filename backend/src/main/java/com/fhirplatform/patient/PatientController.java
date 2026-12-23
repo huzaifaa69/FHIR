@@ -8,8 +8,10 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -26,26 +28,26 @@ public class PatientController {
 
     @GetMapping
     @PreAuthorize("hasRole('STAFF') or hasRole('ADMIN')")
-    @Operation(summary = "List all patients", description = "Returns a paginated list of all patients cached locally.")
-    public ResponseEntity<PagedResponse<Patient>> getAllPatients(Pageable pageable) {
-        Page<Patient> patients = patientService.getAllPatients(pageable);
+    @Operation(summary = "List accessible patients", description = "Returns a paginated list of patients accessible to the authenticated user.")
+    public ResponseEntity<PagedResponse<Patient>> getAllPatients(Pageable pageable, Authentication authentication) {
+        Page<Patient> patients = patientService.getAllPatients(authentication.getName(), pageable);
         return ResponseEntity.ok(PagedResponse.of(patients));
     }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasRole('STAFF') or hasRole('ADMIN')")
-    @Operation(summary = "Get a patient by local ID", description = "Returns a single patient by their local UUID.")
-    public ResponseEntity<Patient> getPatient(@PathVariable UUID id) {
-        return patientService.getPatientById(id)
+    @Operation(summary = "Get a patient by local ID", description = "Returns a single patient by their local UUID if authorized.")
+    public ResponseEntity<Patient> getPatient(@PathVariable UUID id, Authentication authentication) {
+        return patientService.getPatientById(authentication.getName(), id)
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
     }
 
     @GetMapping("/fhir/{fhirId}")
     @PreAuthorize("hasRole('STAFF') or hasRole('ADMIN')")
-    @Operation(summary = "Get a patient by FHIR ID", description = "Returns a single patient by their upstream FHIR ID.")
-    public ResponseEntity<Patient> getPatientByFhirId(@PathVariable String fhirId) {
-        return patientService.getPatientByFhirId(fhirId)
+    @Operation(summary = "Get a patient by FHIR ID", description = "Returns a single patient by their upstream FHIR ID if authorized.")
+    public ResponseEntity<Patient> getPatientByFhirId(@PathVariable String fhirId, Authentication authentication) {
+        return patientService.getPatientByFhirId(authentication.getName(), fhirId)
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
     }
@@ -53,15 +55,16 @@ public class PatientController {
     @PostMapping("/fhir/{fhirId}/sync")
     @PreAuthorize("hasRole('STAFF') or hasRole('ADMIN')")
     @Operation(summary = "Force sync a patient from FHIR", description = "Fetches the latest patient data from the FHIR provider and updates the local cache.")
-    public ResponseEntity<Patient> syncPatient(@PathVariable String fhirId) {
-        Patient syncedPatient = patientService.forceSync(fhirId);
+    public ResponseEntity<Patient> syncPatient(@PathVariable String fhirId, Authentication authentication) {
+        Patient syncedPatient = patientService.forceSync(authentication.getName(), fhirId);
         return ResponseEntity.ok(syncedPatient);
     }
+
     @PostMapping("/sync")
     @PreAuthorize("hasRole('STAFF') or hasRole('ADMIN')")
     @Operation(summary = "Force bulk sync of master patient index", description = "Fetches the latest patient data from the FHIR provider and updates the local cache for all patients.")
-    public ResponseEntity<java.util.Map<String, Integer>> syncAllPatients() {
-        int syncedCount = patientService.forceSyncAll();
-        return ResponseEntity.ok(java.util.Map.of("synced", syncedCount));
+    public ResponseEntity<Map<String, Integer>> syncAllPatients(Authentication authentication) {
+        int syncedCount = patientService.forceSyncAll(authentication.getName());
+        return ResponseEntity.ok(Map.of("synced", syncedCount));
     }
 }

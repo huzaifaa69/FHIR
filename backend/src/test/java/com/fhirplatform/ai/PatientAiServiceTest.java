@@ -15,7 +15,6 @@ import java.time.LocalDate;
 import java.util.Optional;
 import java.util.UUID;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -52,31 +51,31 @@ class PatientAiServiceTest {
 
     @Test
     void authorizationCheckedBeforeContextRetrieval() {
-        // Arrange
-        when(patientRepository.findById(patientId)).thenReturn(Optional.of(mockPatient));
-        doThrow(new AccessDeniedException("Access Denied")).when(authorizationService).checkAccess("unauthorized@modmed.test", mockPatient);
+        doThrow(new AccessDeniedException("Access is denied"))
+                .when(authorizationService).checkAccess("unauthorized@modmed.test", patientId);
 
-        // Act & Assert
-        assertThatThrownBy(() -> patientAiService.generatePatientSummary(patientId, "unauthorized@modmed.test", new com.fhirplatform.ai.dto.AiSummaryRequest()))
+        assertThatThrownBy(() -> patientAiService.generatePatientSummary(
+                patientId, "unauthorized@modmed.test", new com.fhirplatform.ai.dto.AiSummaryRequest()))
                 .isInstanceOf(AccessDeniedException.class);
 
-        // Ensure we never fetched clinical data or called LLM
+        verify(patientRepository, never()).findById(any());
         verify(clinicalService, never()).getEncounters(any());
+        verify(llmProvider, never()).isAvailable();
         verify(llmProvider, never()).generateText(any());
     }
 
     @Test
     void ollamaFailureIsHandled() {
-        // Arrange
+        doNothing().when(authorizationService).checkAccess("doctor@modmed.test", patientId);
         when(patientRepository.findById(patientId)).thenReturn(Optional.of(mockPatient));
-        doNothing().when(authorizationService).checkAccess("doctor@modmed.test", mockPatient);
-        
+        when(llmProvider.isAvailable()).thenReturn(true);
+
         PatientContext mockContext = new PatientContext("Prompt Text", java.util.Collections.emptyList());
         when(contextBuilder.buildContext(any(), any(), any(), any(), any())).thenReturn(mockContext);
         when(llmProvider.generateText("Prompt Text")).thenThrow(new LlmProviderException("Service Unavailable"));
 
-        // Act & Assert
-        assertThatThrownBy(() -> patientAiService.generatePatientSummary(patientId, "doctor@modmed.test", new com.fhirplatform.ai.dto.AiSummaryRequest()))
+        assertThatThrownBy(() -> patientAiService.generatePatientSummary(
+                patientId, "doctor@modmed.test", new com.fhirplatform.ai.dto.AiSummaryRequest()))
                 .isInstanceOf(LlmProviderException.class);
     }
 }

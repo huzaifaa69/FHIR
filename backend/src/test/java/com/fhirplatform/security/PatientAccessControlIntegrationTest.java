@@ -1,0 +1,251 @@
+package com.fhirplatform.security;
+
+import com.fhirplatform.ai.LlmProvider;
+import com.fhirplatform.patient.Patient;
+import com.fhirplatform.patient.PatientRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@Transactional
+class PatientAccessControlIntegrationTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private PatientRepository patientRepository;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private RoleRepository roleRepository;
+
+    @Autowired
+    private UserPatientAssignmentRepository assignmentRepository;
+
+    @MockBean
+    private LlmProvider llmProvider;
+
+    private User adminUser;
+    private User assignedStaff;
+    private User unassignedStaff;
+    private User basicUser;
+    private Patient patient1;
+    private Patient patient2;
+
+    @BeforeEach
+    void setUp() {
+        assignmentRepository.deleteAllInBatch();
+        patientRepository.deleteAllInBatch();
+
+        Role adminRole = ensureRole("ADMIN");
+        Role staffRole = ensureRole("STAFF");
+        Role userRole = ensureRole("USER");
+
+        adminUser = ensureUser("acl-admin@test.com", adminRole);
+        assignedStaff = ensureUser("acl-assigned-staff@test.com", staffRole);
+        unassignedStaff = ensureUser("acl-unassigned-staff@test.com", staffRole);
+        basicUser = ensureUser("acl-basic-user@test.com", userRole);
+
+        patient1 = patientRepository.save(new Patient("mock-patient-1", "John", "Smith", LocalDate.of(1970, 1, 1), "male"));
+        patient2 = patientRepository.save(new Patient("mock-patient-2", "Jane", "Doe", LocalDate.of(1985, 5, 15), "female"));
+
+        assignmentRepository.save(new UserPatientAssignment(assignedStaff, patient1));
+
+        when(llmProvider.isAvailable()).thenReturn(true);
+        when(llmProvider.generateText(anyString())).thenReturn("Grounded summary.");
+    }
+
+    @Test
+    @WithMockUser(username = "acl-unassigned-staff@test.com", roles = "STAFF")
+    void unassignedStaffGets403OnEveryPatientEndpointAndEmptyList() throws Exception {
+        // Patient list returns only assigned patients (empty)
+        mockMvc.perform(get("/api/patients"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(0));
+
+        // Patient detail and FHIR endpoints return 403 without leaking patient info
+        mockMvc.perform(get("/api/patients/" + patient1.getId()))
+                .andExpect(status().isForbidden())
+                .andExpect(content().string(not(containsString("John"))))
+                .andExpect(content().string(not(containsString("Smith"))))
+                .andExpect(content().string(not(containsString("mock-patient-1"))));
+
+        mockMvc.perform(get("/api/patients/fhir/mock-patient-1"))
+                .andExpect(status().isForbidden())
+                .andExpect(content().string(not(containsString("mock-patient-1"))));
+
+        mockMvc.perform(post("/api/patients/fhir/mock-patient-1/sync"))
+                .andExpect(status().isForbidden());
+
+        // Clinical endpoints return 403
+        mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/encounters"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/observations"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/appointments"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/medications"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/patients/" + patient1.getId() + "/clinical/sync"))
+                .andExpect(status().isForbidden());
+
+        // AI summary returns 403 without leaking patient info
+        mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden())
+                .andExpect(content().string(not(containsString("mock-patient-1"))))
+                .andExpect(content().string(not(containsString("John"))));
+    }
+
+    @Test
+    @WithMockUser(username = "acl-assigned-staff@test.com", roles = "STAFF")
+    void assignedStaffGets200ForAssignedPatientAnd403ForUnassignedPatient() throws Exception {
+        // Patient list contains ONLY assigned patient1
+        mockMvc.perform(get("/api/patients"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].fhirId").value("mock-patient-1"));
+
+        // 200 on every endpoint for assigned patient1
+        mockMvc.perform(get("/api/patients/" + patient1.getId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.fhirId").value("mock-patient-1"));
+
+        mockMvc.perform(get("/api/patients/fhir/mock-patient-1"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/patients/fhir/mock-patient-1/sync"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/patients/" + patient1.getId() + "/clinical/sync"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/encounters"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/observations"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/appointments"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/medications"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk());
+
+        // 403 on unassigned patient2
+        mockMvc.perform(get("/api/patients/" + patient2.getId()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/patients/" + patient2.getId() + "/clinical/encounters"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/patients/" + patient2.getId() + "/ai/summary")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(username = "acl-admin@test.com", roles = "ADMIN")
+    void adminGets200OnEveryEndpointForAllPatients() throws Exception {
+        mockMvc.perform(get("/api/patients"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(2));
+
+        for (Patient p : new Patient[]{patient1, patient2}) {
+            mockMvc.perform(get("/api/patients/" + p.getId()))
+                    .andExpect(status().isOk());
+            mockMvc.perform(get("/api/patients/fhir/" + p.getFhirId()))
+                    .andExpect(status().isOk());
+            mockMvc.perform(post("/api/patients/fhir/" + p.getFhirId() + "/sync"))
+                    .andExpect(status().isOk());
+            mockMvc.perform(post("/api/patients/" + p.getId() + "/clinical/sync"))
+                    .andExpect(status().isOk());
+            mockMvc.perform(get("/api/patients/" + p.getId() + "/clinical/encounters"))
+                    .andExpect(status().isOk());
+            mockMvc.perform(get("/api/patients/" + p.getId() + "/clinical/observations"))
+                    .andExpect(status().isOk());
+            mockMvc.perform(get("/api/patients/" + p.getId() + "/clinical/appointments"))
+                    .andExpect(status().isOk());
+            mockMvc.perform(get("/api/patients/" + p.getId() + "/clinical/medications"))
+                    .andExpect(status().isOk());
+            mockMvc.perform(post("/api/patients/" + p.getId() + "/ai/summary")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{}"))
+                    .andExpect(status().isOk());
+        }
+    }
+
+    @Test
+    @WithMockUser(username = "acl-basic-user@test.com", roles = "USER")
+    void userRoleHasNoClinicalOrAiAccess() throws Exception {
+        mockMvc.perform(get("/api/patients"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/patients/" + patient1.getId()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/encounters"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(username = "acl-admin@test.com", roles = "ADMIN")
+    void adminCanAssignAndUnassignPatients() throws Exception {
+        mockMvc.perform(post("/api/admin/users/" + unassignedStaff.getId() + "/patients/" + patient1.getId()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.userId").value(unassignedStaff.getId().toString()))
+                .andExpect(jsonPath("$.patientId").value(patient1.getId().toString()));
+
+        mockMvc.perform(delete("/api/admin/users/" + unassignedStaff.getId() + "/patients/" + patient1.getId()))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
+    @WithMockUser(username = "acl-assigned-staff@test.com", roles = "STAFF")
+    void nonAdminCannotAssignOrUnassignPatients() throws Exception {
+        mockMvc.perform(post("/api/admin/users/" + unassignedStaff.getId() + "/patients/" + patient1.getId()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/admin/users/" + assignedStaff.getId() + "/patients/" + patient1.getId()))
+                .andExpect(status().isForbidden());
+    }
+
+    private Role ensureRole(String name) {
+        return roleRepository.findByName(name)
+                .orElseGet(() -> roleRepository.save(new Role(name, name)));
+    }
+
+    private User ensureUser(String email, Role role) {
+        return userRepository.findByEmail(email)
+                .orElseGet(() -> {
+                    User u = new User(email, "hash", "Test", role.getName());
+                    u.addRole(role);
+                    return userRepository.save(u);
+                });
+    }
+}

@@ -2,6 +2,7 @@ package com.fhirplatform.clinical;
 
 import com.fhirplatform.appointment.Appointment;
 import com.fhirplatform.appointment.AppointmentRepository;
+import com.fhirplatform.common.exception.ResourceNotFoundException;
 import com.fhirplatform.encounter.Encounter;
 import com.fhirplatform.encounter.EncounterRepository;
 import com.fhirplatform.fhir.client.FhirProviderClient;
@@ -87,7 +88,7 @@ public class ClinicalService {
     public void syncClinicalData(UUID patientId) {
         log.info("Syncing clinical data for patient ID: {}", patientId);
         Patient patient = patientRepository.findById(patientId)
-                .orElseThrow(() -> new IllegalArgumentException("Patient not found: " + patientId));
+                .orElseThrow(() -> new ResourceNotFoundException("Patient not found"));
         
         FhirProviderClient client = fhirProviderFactory.getDefaultClient();
         FhirSearchCriteria criteria = new FhirSearchCriteria();
