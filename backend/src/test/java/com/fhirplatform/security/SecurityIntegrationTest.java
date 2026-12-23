@@ -107,7 +107,10 @@ class SecurityIntegrationTest {
     @Test
     void invalidJwtReturns401() throws Exception {
         mockMvc.perform(get("/api/auth/me")
-                        .header("Authorization", "Bearer invalid.token.string"))
-                .andExpect(status().isUnauthorized());
+                        .header("Authorization", "Bearer invalid.token.string")
+                        .header("Origin", "http://localhost:5173"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Access-Control-Allow-Origin", "http://localhost:5173"));
     }
 }
