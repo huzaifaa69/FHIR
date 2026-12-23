@@ -70,6 +70,7 @@ export interface AiSourceReference {
 export interface AiSummaryStatement {
   text: string;
   sources: AiSourceReference[];
+  verified?: boolean;
 }
 
 export interface AiSummaryResponse {

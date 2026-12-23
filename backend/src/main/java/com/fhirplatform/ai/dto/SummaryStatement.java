@@ -6,5 +6,10 @@ import java.util.List;
 
 public record SummaryStatement(
         String text,
-        List<SourceReference> sources
-) {}
+        List<SourceReference> sources,
+        boolean verified
+) {
+    public SummaryStatement(String text, List<SourceReference> sources) {
+        this(text, sources, sources != null && !sources.isEmpty());
+    }
+}

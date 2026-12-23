@@ -29,7 +29,7 @@ describe('AiSummaryPanel', () => {
     expect(generateBtn).toBeDisabled();
   });
 
-  it('displays parsed statements with cited sources and submits accuracy feedback', async () => {
+  it('displays verified statements, Not in the record, unverified badge with tooltip, and submits accuracy feedback', async () => {
     const mockResponse = {
       data: {
         auditLogId: 'audit-123',
@@ -39,10 +39,17 @@ describe('AiSummaryPanel', () => {
           {
             text: 'Blood pressure was 120 mmHg.',
             sources: [{ resourceType: 'Observation', resourceId: 'mock-obs-1', date: '2024-05-01' }],
+            verified: true,
+          },
+          {
+            text: 'Patient appears generally stable.',
+            sources: [],
+            verified: false,
           },
           {
             text: 'Not in the record',
             sources: [],
+            verified: true,
           },
         ],
         sources: [{ resourceType: 'Observation', resourceId: 'mock-obs-1', date: '2024-05-01' }],
@@ -60,9 +67,15 @@ describe('AiSummaryPanel', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Blood pressure was 120 mmHg.')).toBeInTheDocument();
+      expect(screen.getByText('Patient appears generally stable.')).toBeInTheDocument();
       expect(screen.getByText('Not in the record')).toBeInTheDocument();
       expect(screen.getAllByText('Observation/mock-obs-1 (2024-05-01)').length).toBeGreaterThanOrEqual(1);
     });
+
+    // Exactly one Unverified badge (for the uncited statement, NOT for verified or Not in the record)
+    const unverifiedBadges = screen.getAllByText('Unverified');
+    expect(unverifiedBadges).toHaveLength(1);
+    expect(screen.getByLabelText('Unverified: No matching source record. Check manually.')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Mark Accurate/i }));
 

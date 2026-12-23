@@ -8,6 +8,7 @@ import org.springframework.http.*;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
+
 import java.util.Map;
 
 @Service
@@ -19,14 +20,20 @@ public class OllamaLlmProvider implements LlmProvider {
     private final RestTemplate restTemplate;
     private final String baseUrl;
     private final String model;
+    private final double temperature;
+    private final int numCtx;
 
     public OllamaLlmProvider(
             RestTemplate restTemplate,
             @Value("${ollama.base-url:http://localhost:11434}") String baseUrl,
-            @Value("${ollama.model:llama3.1:8b}") String model) {
+            @Value("${ollama.model:llama3.1:8b}") String model,
+            @Value("${ollama.temperature:0.1}") double temperature,
+            @Value("${ollama.num-ctx:8192}") int numCtx) {
         this.restTemplate = restTemplate;
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.model = model;
+        this.temperature = temperature;
+        this.numCtx = numCtx;
     }
 
     @Override
@@ -36,7 +43,11 @@ public class OllamaLlmProvider implements LlmProvider {
         Map<String, Object> requestBody = Map.of(
                 "model", model,
                 "prompt", prompt,
-                "stream", false
+                "stream", false,
+                "options", Map.of(
+                        "temperature", temperature,
+                        "num_ctx", numCtx
+                )
         );
 
         HttpHeaders headers = new HttpHeaders();

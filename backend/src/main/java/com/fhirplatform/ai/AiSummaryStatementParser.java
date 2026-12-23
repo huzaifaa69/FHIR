@@ -10,8 +10,9 @@ import java.util.regex.Pattern;
 
 /**
  * Parses raw LLM text into individual statements linked ONLY to authoritative
- * backend-provided {@link SourceReference} records, and normalizes missing-data
- * answers to "Not in the record".
+ * backend-provided {@link SourceReference} records, marks uncited statements as
+ * {@code verified = false} (except "Not in the record"), and normalizes missing-data
+ * answers with no validated citation to "Not in the record".
  */
 @Component
 public class AiSummaryStatementParser {
@@ -35,7 +36,7 @@ public class AiSummaryStatementParser {
 
     public List<SummaryStatement> parse(String rawResponse, List<SourceReference> authoritativeSources) {
         if (rawResponse == null || rawResponse.isBlank()) {
-            return List.of(new SummaryStatement(NOT_IN_RECORD, List.of()));
+            return List.of(new SummaryStatement(NOT_IN_RECORD, List.of(), true));
         }
 
         Map<String, SourceReference> lookup = buildAuthoritativeLookup(authoritativeSources);
@@ -48,11 +49,7 @@ public class AiSummaryStatementParser {
                 continue;
             }
 
-            if (MISSING_INFO_PATTERN.matcher(line).find()) {
-                statements.add(new SummaryStatement(NOT_IN_RECORD, List.of()));
-                continue;
-            }
-
+            // 1. Extract and validate bracketed citations FIRST
             List<SourceReference> matchedSources = new ArrayList<>();
             Set<String> seenKeys = new HashSet<>();
 
@@ -84,13 +81,27 @@ public class AiSummaryStatementParser {
                     .replaceAll("\\s+([.,;:])", "$1")
                     .trim();
 
-            if (!statementText.isBlank()) {
-                statements.add(new SummaryStatement(statementText, List.copyOf(matchedSources)));
+            if (statementText.isBlank()) {
+                continue;
+            }
+
+            // 2. Lines WITH validated citations are kept as-is (MISSING_INFO_PATTERN is NOT applied)
+            if (!matchedSources.isEmpty()) {
+                statements.add(new SummaryStatement(statementText, List.copyOf(matchedSources), true));
+                continue;
+            }
+
+            // 3. Lines WITHOUT validated citations: check missing-info pattern first
+            if (MISSING_INFO_PATTERN.matcher(statementText).find()) {
+                statements.add(new SummaryStatement(NOT_IN_RECORD, List.of(), true));
+            } else {
+                // Uncited factual claim -> mark as unverified
+                statements.add(new SummaryStatement(statementText, List.of(), false));
             }
         }
 
         if (statements.isEmpty()) {
-            return List.of(new SummaryStatement(NOT_IN_RECORD, List.of()));
+            return List.of(new SummaryStatement(NOT_IN_RECORD, List.of(), true));
         }
         return List.copyOf(statements);
     }
@@ -120,7 +131,6 @@ public class AiSummaryStatementParser {
             String normalized = head.replaceAll("\\s*:\\s*", "/").toLowerCase(Locale.ROOT);
             SourceReference ref = lookup.get(normalized);
             if (ref == null) {
-                // Also try matching just the ID after '/' or whitespace
                 int slash = normalized.indexOf('/');
                 if (slash >= 0 && slash + 1 < normalized.length()) {
                     ref = lookup.get(normalized.substring(slash + 1).trim());

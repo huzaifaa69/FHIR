@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Box, Button, TextField, Typography, CircularProgress, Alert, Paper, Chip, Divider } from '@mui/material';
+import { Box, Button, TextField, Typography, CircularProgress, Alert, Paper, Chip, Divider, Tooltip } from '@mui/material';
 import { Bot, FileText, ThumbsUp, ThumbsDown, AlertTriangle } from 'lucide-react';
 import api from '../../api/axios';
 import type { AiSummaryResponse, AiSummaryRequest, AiSourceReference } from '../../types';
@@ -110,34 +110,69 @@ const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
         <Paper elevation={0} sx={{ p: 3, border: '1px solid', borderColor: 'grey.300', borderRadius: 2, bgcolor: '#f8fafc' }}>
           {hasStatements ? (
             <Box component="ul" sx={{ pl: 2.5, mt: 0, mb: 3 }}>
-              {summaryData.statements!.map((stmt, idx) => (
-                <Box component="li" key={idx} sx={{ mb: 1.5 }}>
-                  <Typography
-                    variant="body1"
+              {summaryData.statements!.map((stmt, idx) => {
+                const isNotInRecord = stmt.text === 'Not in the record';
+                const isUnverified = !isNotInRecord && stmt.verified === false;
+
+                return (
+                  <Box
+                    component="li"
+                    key={idx}
                     sx={{
-                      lineHeight: 1.6,
-                      fontStyle: stmt.text === 'Not in the record' ? 'italic' : 'normal',
-                      color: stmt.text === 'Not in the record' ? 'text.secondary' : 'text.primary',
+                      mb: 1.5,
+                      ...(isUnverified
+                        ? {
+                            bgcolor: 'grey.100',
+                            borderLeft: '3px solid',
+                            borderColor: 'warning.main',
+                            borderRadius: 1,
+                            px: 1.5,
+                            py: 1,
+                          }
+                        : {}),
                     }}
                   >
-                    {stmt.text}
-                  </Typography>
-                  {stmt.sources && stmt.sources.length > 0 && (
-                    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 0.5 }}>
-                      {stmt.sources.map((src, sIdx) => (
-                        <Chip
-                          key={sIdx}
-                          label={formatSourceLabel(src)}
-                          size="small"
-                          color="primary"
-                          variant="outlined"
-                          sx={{ bgcolor: 'white', fontFamily: 'monospace', fontSize: '0.72rem' }}
-                        />
-                      ))}
+                    <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+                      <Typography
+                        variant="body1"
+                        sx={{
+                          lineHeight: 1.6,
+                          fontStyle: isNotInRecord || isUnverified ? 'italic' : 'normal',
+                          color: isNotInRecord || isUnverified ? 'text.secondary' : 'text.primary',
+                        }}
+                      >
+                        {stmt.text}
+                      </Typography>
+                      {isUnverified && (
+                        <Tooltip title="No matching source record. Check manually.">
+                          <Chip
+                            label="Unverified"
+                            size="small"
+                            color="warning"
+                            variant="outlined"
+                            aria-label="Unverified: No matching source record. Check manually."
+                            sx={{ fontSize: '0.72rem', fontWeight: 600 }}
+                          />
+                        </Tooltip>
+                      )}
                     </Box>
-                  )}
-                </Box>
-              ))}
+                    {stmt.sources && stmt.sources.length > 0 && (
+                      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 0.5 }}>
+                        {stmt.sources.map((src, sIdx) => (
+                          <Chip
+                            key={sIdx}
+                            label={formatSourceLabel(src)}
+                            size="small"
+                            color="primary"
+                            variant="outlined"
+                            sx={{ bgcolor: 'white', fontFamily: 'monospace', fontSize: '0.72rem' }}
+                          />
+                        ))}
+                      </Box>
+                    )}
+                  </Box>
+                );
+              })}
             </Box>
           ) : (
             <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', mb: 3, lineHeight: 1.6 }}>
