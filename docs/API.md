@@ -2,7 +2,7 @@
 
 All endpoints except `/api/auth/login`, `/api/auth/register`, `/api/auth/refresh`, `/actuator/health`, `/actuator/info`, and OpenAPI/Swagger routes require an `Authorization: Bearer <accessToken>` header.
 
-Interactive OpenAPI/Swagger UI is served at `/swagger-ui.html` (spec at `/v3/api-docs`).
+Interactive OpenAPI/Swagger UI is served at `/swagger-ui.html` (spec at `/v3/api-docs`) in development (`dev`); both are disabled in the `prod` profile (`springdoc.api-docs.enabled=false`, `springdoc.swagger-ui.enabled=false`).
 
 ---
 
@@ -50,9 +50,10 @@ Non-admin users (`STAFF`, `PROVIDER`) may only access patients assigned to them 
 - **Response (`200 OK`)**: Synced `Patient`
 - **Errors**: `403 Forbidden` (non-admin without assignment to that FHIR ID), `404 Not Found`
 
-### `POST /api/patients/sync`
+### `POST /api/patients/sync` (`ADMIN` only)
 Bulk-syncs the Master Patient Index from the active FHIR provider into the local cache.
 - **Response (`200 OK`)**: `{ "synced": 2 }`
+- **Errors**: `403 Forbidden` for non-admin roles (`STAFF`, `PROVIDER`, `USER`)
 
 ---
 
@@ -100,9 +101,9 @@ Requires role **`STAFF`**, **`PROVIDER`**, or **`ADMIN`** plus patient assignmen
 
 ### `POST /api/patients/{id}/ai/summary/feedback`
 Records pilot-evaluation clinician accuracy feedback without storing clinical text.
-- **Request**: `{ "auditLogId": "uuid-or-null", "accurate": true }`
+- **Request**: `{ "auditLogId": "uuid", "accurate": true }` (both fields required; `auditLogId` must belong to the same patient)
 - **Response (`201 Created`)**: `{ "id": "uuid", "auditLogId": "uuid", "patientId": "uuid", "accurate": true, "createdAt": "..." }`
-- **Errors**: `400 Bad Request` (invalid/mismatched `auditLogId` or missing `accurate`), `403 Forbidden`, `404 Not Found`
+- **Errors**: `400 Bad Request` (missing/invalid/mismatched `auditLogId` or missing `accurate`), `403 Forbidden`, `404 Not Found`
 
 ---
 
@@ -121,4 +122,4 @@ Unassigns a patient from a user.
 Changes a user's role (`USER`, `STAFF`, `PROVIDER`, `ADMIN`).
 - **Request**: `{ "role": "PROVIDER" }`
 - **Response (`200 OK`)**: Updated `UserDto`
-- **Errors**: `400 Bad Request` (unknown role), `404 Not Found`
+- **Errors**: `400 Bad Request` (unknown role, or attempting to demote the last remaining `ADMIN`), `404 Not Found`

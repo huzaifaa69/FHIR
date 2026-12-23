@@ -9,7 +9,7 @@ The FHIR Patient Insights Platform is a healthcare interoperability prototype de
 - **Database-Backed Patient-Level Access Control**: `ADMIN` can access all patients; `STAFF` and `PROVIDER` can access only patients explicitly assigned to them in `user_patient_assignments`; newly self-registered `USER` accounts have no clinical access until upgraded by an `ADMIN`.
 - **Admin Management Endpoints**: `ADMIN`-only APIs to assign/unassign patients to users and update user roles.
 - **Grounded AI Summarization & Pilot Feedback**: Local Ollama summarization enclosed in `<PatientRecords>` delimiters, per-statement source citations validated strictly against backend records, `"Not in the record"` fallback for missing data, visible clinical disclaimer, non-PHI audit logging, and clinician accurate/inaccurate feedback persistence.
-- **Automated Testing & CI/CD**: 62 backend tests (61 H2/unit/integration tests + 1 PostgreSQL Testcontainers integration test) with JaCoCo coverage and 10 frontend Vitest tests configured in GitHub Actions (`.github/workflows/ci.yml`).
+- **Automated Testing & CI/CD**: 66 backend tests (65 H2/unit/integration tests + 1 PostgreSQL Testcontainers integration test) with JaCoCo coverage and 10 frontend Vitest tests configured in GitHub Actions (`.github/workflows/ci.yml`).
 - **Containerized Deployment Config**: Multi-stage Dockerfiles, `docker-compose.yml`, and Nginx reverse proxy configuration (structural config committed; local Docker runtime was not verified because Docker Engine was unavailable on the dev machine).
 
 ## Architecture Diagram
@@ -55,7 +55,7 @@ flowchart TD
 | **`USER`** | None (`403 Forbidden`) | Default role assigned on self-registration (`POST /api/auth/register`). |
 | **`STAFF`** | Assigned patients only | Access governed by `user_patient_assignments`; unassigned requests return `403` with generic error messages. |
 | **`PROVIDER`** | Assigned patients only | Same clinical/AI endpoints as `STAFF`, strictly scoped to assigned patients. |
-| **`ADMIN`** | All patients | Can assign/unassign patients (`POST`/`DELETE /api/admin/users/{userId}/patients/{patientId}`) and change user roles (`PUT /api/admin/users/{userId}/role`). |
+| **`ADMIN`** | All patients | Can bulk-sync MPI (`POST /api/patients/sync`), assign/unassign patients (`POST`/`DELETE /api/admin/users/{userId}/patients/{patientId}`), and change user roles (`PUT /api/admin/users/{userId}/role`, protecting the last remaining `ADMIN`). |
 
 ## Documentation
 - [DEPLOYMENT.md](DEPLOYMENT.md) — Local development, environment variables, Docker Compose, and CI setup

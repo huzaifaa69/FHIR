@@ -146,7 +146,26 @@ class AiSummaryFeedbackIntegrationTest {
     void unassignedStaffCannotSubmitFeedback() throws Exception {
         mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary/feedback")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"accurate\":true}"))
+                        .content("{\"auditLogId\":\"" + UUID.randomUUID() + "\",\"accurate\":true}"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(username = "ai-provider@test.com", roles = "PROVIDER")
+    void feedbackRequiresAuditLogIdAndMatchingPatient() throws Exception {
+        // Missing auditLogId -> 400
+        mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary/feedback")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"accurate\":true}"))
+                .andExpect(status().isBadRequest());
+
+        // Audit log belonging to patient2 cannot be submitted against patient1 -> 400
+        AiAuditLog otherPatientLog = auditLogRepository.save(new AiAuditLog(
+                "ai-provider@test.com", patient2.getId(), "GENERATE_SUMMARY", "llama3.1:8b", true, null, "Patient/mock-patient-2"));
+
+        mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary/feedback")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"auditLogId\":\"" + otherPatientLog.getId() + "\",\"accurate\":true}"))
+                .andExpect(status().isBadRequest());
     }
 }

@@ -45,12 +45,15 @@ const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
   };
 
   const handleFeedback = async (accurate: boolean) => {
-    if (!summaryData) return;
+    if (!summaryData?.auditLogId) {
+      setFeedbackError('Cannot submit feedback without a summary audit reference.');
+      return;
+    }
     setFeedbackSubmitting(true);
     setFeedbackError(null);
     try {
       await api.post(`/api/patients/${patientId}/ai/summary/feedback`, {
-        auditLogId: summaryData.auditLogId ?? null,
+        auditLogId: summaryData.auditLogId,
         accurate,
       });
       setFeedbackStatus(accurate ? 'accurate' : 'inaccurate');
@@ -175,7 +178,7 @@ const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
                 color="success"
                 startIcon={<ThumbsUp size={15} />}
                 onClick={() => handleFeedback(true)}
-                disabled={feedbackSubmitting}
+                disabled={feedbackSubmitting || !summaryData.auditLogId}
               >
                 Mark Accurate
               </Button>
@@ -185,7 +188,7 @@ const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
                 color="error"
                 startIcon={<ThumbsDown size={15} />}
                 onClick={() => handleFeedback(false)}
-                disabled={feedbackSubmitting}
+                disabled={feedbackSubmitting || !summaryData.auditLogId}
               >
                 Mark Inaccurate
               </Button>

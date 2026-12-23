@@ -79,11 +79,18 @@ class PatientApiIntegrationTest {
     }
 
     @Test
-    @WithMockUser(username = "staff@test.com", roles = "STAFF")
+    @WithMockUser(username = "admin@test.com", roles = "ADMIN")
     void bulkSyncMasterPatientIndex() throws Exception {
         mockMvc.perform(post("/api/patients/sync"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.synced").isNumber());
+    }
+
+    @Test
+    @WithMockUser(username = "staff@test.com", roles = "STAFF")
+    void bulkSyncForbiddenForStaff() throws Exception {
+        mockMvc.perform(post("/api/patients/sync"))
+                .andExpect(status().isForbidden());
     }
 
     @Test

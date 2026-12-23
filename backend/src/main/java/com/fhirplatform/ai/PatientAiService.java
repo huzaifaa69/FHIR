@@ -104,12 +104,14 @@ public class PatientAiService {
         Patient patient = patientRepository.findById(patientId)
                 .orElseThrow(() -> new ResourceNotFoundException("Patient not found"));
 
-        if (request.auditLogId() != null) {
-            AiAuditLog logEntry = auditLogRepository.findById(request.auditLogId())
-                    .orElseThrow(() -> new BadRequestException("Referenced summary audit record not found"));
-            if (!patientId.equals(logEntry.getPatientId())) {
-                throw new BadRequestException("Referenced summary audit record does not match patient");
-            }
+        if (request.auditLogId() == null) {
+            throw new BadRequestException("Audit log ID is required");
+        }
+
+        AiAuditLog logEntry = auditLogRepository.findById(request.auditLogId())
+                .orElseThrow(() -> new BadRequestException("Referenced summary audit record not found"));
+        if (!patientId.equals(logEntry.getPatientId())) {
+            throw new BadRequestException("Referenced summary audit record does not match patient");
         }
 
         AiSummaryFeedback saved = feedbackRepository.save(

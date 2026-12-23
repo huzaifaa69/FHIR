@@ -54,4 +54,26 @@ class ProdSecretValidationTest {
                 .withUserConfiguration(FhirConfig.class, ModMedFhirConfig.class)
                 .run(context -> assertThat(context).hasFailed());
     }
+
+    @Test
+    void prodDisablesSwaggerAndApiDocsWhileDevKeepsThemEnabled() {
+        prodRunner()
+                .withPropertyValues("JWT_SECRET=a-valid-production-secret-key-that-is-over-32-chars")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getEnvironment().getProperty("springdoc.api-docs.enabled")).isEqualTo("false");
+                    assertThat(context.getEnvironment().getProperty("springdoc.swagger-ui.enabled")).isEqualTo("false");
+                });
+
+        new ApplicationContextRunner()
+                .withInitializer(ctx -> ConfigDataEnvironmentPostProcessor.applyTo(ctx.getEnvironment()))
+                .withConfiguration(AutoConfigurations.of(PropertyPlaceholderAutoConfiguration.class))
+                .withPropertyValues("spring.profiles.active=dev")
+                .withUserConfiguration(JwtTokenProvider.class)
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getEnvironment().getProperty("springdoc.api-docs.enabled")).isNotEqualTo("false");
+                    assertThat(context.getEnvironment().getProperty("springdoc.swagger-ui.enabled")).isNotEqualTo("false");
+                });
+    }
 }

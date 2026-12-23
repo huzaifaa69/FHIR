@@ -106,6 +106,9 @@ class PatientAccessControlIntegrationTest {
         mockMvc.perform(post("/api/patients/fhir/mock-patient-1/sync"))
                 .andExpect(status().isForbidden());
 
+        mockMvc.perform(post("/api/patients/sync"))
+                .andExpect(status().isForbidden());
+
         // Clinical endpoints return 403
         mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/encounters"))
                 .andExpect(status().isForbidden());
@@ -266,10 +269,12 @@ class PatientAccessControlIntegrationTest {
                         .content("{}"))
                 .andExpect(status().isOk());
 
-        // Unassigned patient2 must still be 403
+        // Unassigned patient2 must still be 403, and bulk sync is ADMIN-only
         mockMvc.perform(get("/api/patients/" + patient2.getId()))
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/patients/" + patient2.getId() + "/clinical/encounters"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/patients/sync"))
                 .andExpect(status().isForbidden());
     }
 
@@ -307,6 +312,47 @@ class PatientAccessControlIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"role\":\"ADMIN\"}"))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(username = "acl-admin@test.com", roles = "ADMIN")
+    void cannotDemoteLastRemainingAdmin() throws Exception {
+        // Ensure adminUser is the only enabled ADMIN in this test transaction
+        long adminCount = userRepository.countEnabledByRoleName("ADMIN");
+        if (adminCount > 1) {
+            userRepository.findAll().stream()
+                    .filter(u -> !u.getId().equals(adminUser.getId()))
+                    .filter(u -> u.getRoles().stream().anyMatch(r -> "ADMIN".equals(r.getName())))
+                    .forEach(u -> {
+                        u.replaceRole(ensureRole("USER"));
+                        userRepository.save(u);
+                    });
+        }
+
+        // Demoting the sole remaining ADMIN must fail with 400
+        mockMvc.perform(put("/api/admin/users/" + adminUser.getId() + "/role")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"STAFF\"}"))
+                .andExpect(status().isBadRequest());
+
+        // Setting ADMIN -> ADMIN on the sole remaining admin is still allowed
+        mockMvc.perform(put("/api/admin/users/" + adminUser.getId() + "/role")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"ADMIN\"}"))
+                .andExpect(status().isOk());
+
+        // Promote a second ADMIN, then demoting the first succeeds, and demoting the second fails
+        User secondAdmin = ensureUser("acl-second-admin@test.com", ensureRole("ADMIN"));
+        mockMvc.perform(put("/api/admin/users/" + adminUser.getId() + "/role")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"PROVIDER\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.roles[0]").value("PROVIDER"));
+
+        mockMvc.perform(put("/api/admin/users/" + secondAdmin.getId() + "/role")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"STAFF\"}"))
+                .andExpect(status().isBadRequest());
     }
 
     private Role ensureRole(String name) {

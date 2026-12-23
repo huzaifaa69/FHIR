@@ -145,6 +145,13 @@ public class AuthService {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
+        boolean targetIsAdmin = user.getRoles().stream()
+                .anyMatch(r -> "ADMIN".equals(r.getName()));
+        if (targetIsAdmin && !"ADMIN".equals(normalized)
+                && userRepository.countEnabledByRoleName("ADMIN") <= 1) {
+            throw new BadRequestException("Cannot change role of the last remaining ADMIN");
+        }
+
         user.replaceRole(targetRole);
         user.setUpdatedAt(Instant.now());
         user = userRepository.save(user);

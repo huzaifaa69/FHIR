@@ -61,8 +61,8 @@ public class PatientController {
     }
 
     @PostMapping("/sync")
-    @PreAuthorize("hasAnyRole('STAFF', 'PROVIDER', 'ADMIN')")
-    @Operation(summary = "Force bulk sync of master patient index", description = "Fetches the latest patient data from the FHIR provider and updates the local cache for all patients.")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Force bulk sync of master patient index", description = "Fetches the latest patient data from the FHIR provider and updates the local cache for all patients (ADMIN only).")
     public ResponseEntity<Map<String, Integer>> syncAllPatients(Authentication authentication) {
         int syncedCount = patientService.forceSyncAll(authentication.getName());
         return ResponseEntity.ok(Map.of("synced", syncedCount));

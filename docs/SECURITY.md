@@ -13,7 +13,8 @@ The FHIR Patient Insights Platform implements authentication, role-based access 
 
 ## Roles, Self-Registration & Patient-Level Authorization (IDOR Protection)
 - **Least-Privilege Registration**: `POST /api/auth/register` always grants the **`USER`** role, which has zero clinical or AI access until an **`ADMIN`** promotes the account via `PUT /api/admin/users/{userId}/role`.
-- **RBAC**: Clinical, patient, and AI endpoints enforce `@PreAuthorize("hasAnyRole('STAFF', 'PROVIDER', 'ADMIN')")`. Admin endpoints (`/api/admin/users/**`) enforce `@PreAuthorize("hasRole('ADMIN')")`.
+- **RBAC**: Patient, clinical, and AI endpoints enforce `@PreAuthorize("hasAnyRole('STAFF', 'PROVIDER', 'ADMIN')")`. Bulk Master Patient Index sync (`POST /api/patients/sync`) and admin endpoints (`/api/admin/users/**`) enforce `@PreAuthorize("hasRole('ADMIN')")`. `AuthService.updateUserRole` rejects demoting the last remaining `ADMIN` (`400 Bad Request`).
+- **Production API Docs Disabled**: In the `prod` profile (`application-prod.yml`), Swagger UI and `/v3/api-docs` are disabled (`springdoc.api-docs.enabled=false`, `springdoc.swagger-ui.enabled=false`).
 - **Database-Backed Patient Access Control (`PatientAuthorizationService`)**:
   - **`ADMIN`**: May access all patients.
   - **`STAFF` and `PROVIDER`**: May access **only** patients linked to their `user_id` in `user_patient_assignments` (managed by admins via `POST`/`DELETE /api/admin/users/{userId}/patients/{patientId}`).

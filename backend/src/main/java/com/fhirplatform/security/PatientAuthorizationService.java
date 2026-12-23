@@ -72,6 +72,18 @@ public class PatientAuthorizationService {
     }
 
     /**
+     * Loads the authenticated user and validates they hold the ADMIN role.
+     */
+    @Transactional(readOnly = true)
+    public User requireAdmin(String username) {
+        User user = requireClinicalUser(username);
+        if (!isAdmin(user)) {
+            throw new AccessDeniedException(ACCESS_DENIED_MESSAGE);
+        }
+        return user;
+    }
+
+    /**
      * Verifies whether the authenticated user may access the patient with the given local UUID.
      */
     @Transactional(readOnly = true)

@@ -70,11 +70,11 @@ public class PatientService {
     }
 
     /**
-     * Forces a bulk sync of the master patient index from the FHIR provider.
+     * Forces a bulk sync of the master patient index from the FHIR provider (ADMIN only).
      */
     @Transactional
     public int forceSyncAll(String username) {
-        authorizationService.requireClinicalUser(username);
+        authorizationService.requireAdmin(username);
         return patientSyncService.syncAllPatients();
     }
 }
