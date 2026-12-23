@@ -25,6 +25,9 @@ const Login: React.FC = () => {
     try {
       const response = await api.post('/api/auth/login', { email, password });
       localStorage.setItem('token', response.data.accessToken);
+      if (response.data.refreshToken) {
+        localStorage.setItem('refreshToken', response.data.refreshToken);
+      }
       // Force reload to update app state for protected routes
       window.location.href = '/patients';
     } catch (err: any) {

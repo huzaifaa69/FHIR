@@ -1,25 +1,34 @@
 # Security Documentation
 
-The FHIR Patient Insights Platform implements a defense-in-depth approach to secure simulated Protected Health Information (PHI). 
+The FHIR Patient Insights Platform implements authentication, role-based access control, database-backed patient-level isolation, and AI guardrails suitable for a supervised pilot review.
 
-> **Disclaimer**: All project data is synthetic/demo data. This prototype is not HIPAA/ONC certified for live clinical use.
+> **Disclaimer**: This prototype is not HIPAA or ONC certified. Review all open items below before connecting real patient data.
 
 ## Authentication
-- **JSON Web Tokens (JWT)**: Authentication is completely stateless. The `JwtTokenProvider` validates the HMAC SHA-256 signature and expiration on every request via the `JwtAuthenticationFilter`.
-- **Known Production Tradeoff**: Currently, the JWT is stored in the browser's `localStorage`. In a production hardening phase, this must be migrated to `HttpOnly`, `SameSite` cookies to prevent Cross-Site Scripting (XSS) extraction.
-- **Password Hashing**: BCrypt (strength 10) hashes all provider passwords stored in PostgreSQL.
-- **Brute-Force Protection**: The system locks out authentication attempts after 5 consecutive failures for a predefined duration (default 15 minutes).
+- **Stateless JWTs**: `JwtTokenProvider` signs and validates HS256 access tokens (15-minute expiry) and refresh tokens (24-hour expiry). `JwtAuthenticationFilter` accepts only `"type": "access"` tokens on API calls.
+- **Frontend Token Refresh**: The Axios response interceptor automatically exchanges the stored `refreshToken` via `POST /api/auth/refresh` on `401` (coalescing concurrent requests) instead of logging users out after 15 minutes.
+- **Known Tradeoff**: Tokens are currently stored in browser `localStorage`, which is accessible to JavaScript if an XSS vulnerability occurs. Migrating tokens to `HttpOnly`, `SameSite` cookies with CSRF protection is recommended before full production rollout.
+- **Password Hashing**: `BCryptPasswordEncoder(10)`.
+- **Brute-Force Protection**: `LoginAttemptService` locks login attempts for 15 minutes after 5 consecutive failures.
 
-## Authorization & IDOR Protection
-- **Role-Based Access Control (RBAC)**: All clinical APIs enforce `@PreAuthorize("hasRole('PROVIDER')")`. 
-- **Patient Authorization**: A critical IDOR (Insecure Direct Object Reference) mitigation. Providers cannot arbitrarily access `/api/patients/{uuid}`. The `PatientAuthorizationService` intercepts these requests to guarantee the authenticated provider holds documented clinical access to that specific `uuid`.
+## Roles, Self-Registration & Patient-Level Authorization (IDOR Protection)
+- **Least-Privilege Registration**: `POST /api/auth/register` always grants the **`USER`** role, which has zero clinical or AI access until an **`ADMIN`** promotes the account via `PUT /api/admin/users/{userId}/role`.
+- **RBAC**: Clinical, patient, and AI endpoints enforce `@PreAuthorize("hasAnyRole('STAFF', 'PROVIDER', 'ADMIN')")`. Admin endpoints (`/api/admin/users/**`) enforce `@PreAuthorize("hasRole('ADMIN')")`.
+- **Database-Backed Patient Access Control (`PatientAuthorizationService`)**:
+  - **`ADMIN`**: May access all patients.
+  - **`STAFF` and `PROVIDER`**: May access **only** patients linked to their `user_id` in `user_patient_assignments` (managed by admins via `POST`/`DELETE /api/admin/users/{userId}/patients/{patientId}`).
+  - **`USER`** (or disabled/unknown accounts): Denied on all clinical and AI endpoints.
+  - **Enforced Everywhere**: Patient list (`GET /api/patients` returns only assigned patients), patient detail (`/{id}`, `/fhir/{fhirId}`, `/fhir/{fhirId}/sync`), all clinical endpoints (`encounters`, `observations`, `appointments`, `medications`, `sync`), AI summary, and AI feedback.
+  - **No Information Leakage**: Unassigned and non-admin lookup denials return HTTP `403 Forbidden` with a generic `"Access is denied"` message containing no patient names, UUIDs, or FHIR IDs.
 
-## AI Security & Prompt Injection Defense
-- **Data Boundary**: The AI (Ollama) is isolated from direct database/FHIR access. Bounded context restricts the LLM to only read what the backend explicitly extracts for the authorized patient.
-- **Prompt Injection Defense**: Explicit delimiters (`<clinical_context>`) and strict system prompt guidelines ("DO NOT invent resources, DO NOT answer general questions") limit model hallucination and hijacking.
-- **Audit Logging**: Every AI request is logged to the `ai_audit_logs` table (Timestamp, User, Target Patient, Success/Failure, Model used). Raw PHI and full prompt transcripts are intentionally *excluded* from this audit log to minimize the blast radius of log leakage.
-- **Source Tracking**: The AI returns data that is strictly mapped back to authoritative FHIR source IDs by the backend.
+## AI Security & Prompt-Injection Defense
+- **Authorization Before Data Access**: `PatientAiService` verifies `PatientAuthorizationService.checkAccess(username, patientId)` before reading patient records or contacting Ollama.
+- **Prompt Fencing**: `PatientContextBuilder` places strict system instructions ahead of patient data enclosed in `<PatientRecords> ... </PatientRecords>` tags and instructs the model to treat everything inside `<PatientRecords>` as data only.
+- **Authoritative Source Validation**: `AiSummaryStatementParser` binds statement citations strictly against the backend-constructed `SourceReference` list and discards any unverified or invented IDs. Missing-data responses are normalized to `"Not in the record"`.
+- **Non-PHI Audit Logging**: `ai_audit_logs` records metadata and `ResourceType/fhirId` references only — never prompts, clinical text, or summary text. `ai_summary_feedback` records clinician `accurate` booleans without clinical content.
 
 ## Secrets Management
-- No API keys, JWT secrets, database passwords, or ModMed credentials are hard-coded in the source.
-- Production deployments must inject these via environment variables (see `.env.example`).
+- No default/fallback secrets remain in `application.yml`, `application-prod.yml`, `ModMedFhirConfig`, or `docker-compose.yml`.
+- Under the `prod` profile, startup fails if `JWT_SECRET` is missing, blank, or shorter than 32 characters.
+- When `fhir.provider=modmed`, startup fails unless `fhir.modmed.token` is explicitly configured.
+- Demo accounts and synthetic demo patients are seeded **only** by `DemoDataSeeder` under `dev` and `demo` profiles — never in `prod`.

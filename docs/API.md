@@ -1,65 +1,124 @@
 # REST API Documentation
 
-The FHIR Patient Insights Platform exposes standard RESTful JSON endpoints.
-All API endpoints (except `/api/auth/*`) require a valid `Bearer <JWT>` token in the `Authorization` header.
+All endpoints except `/api/auth/login`, `/api/auth/register`, `/api/auth/refresh`, `/actuator/health`, `/actuator/info`, and OpenAPI/Swagger routes require an `Authorization: Bearer <accessToken>` header.
 
-## Authentication (Public)
-
-### POST `/api/auth/login`
-- **Purpose**: Authenticate a provider and retrieve a JWT.
-- **Body**: `{ "email": "doctor@demo.com", "password": "password123" }`
-- **Response (200 OK)**: `{ "token": "ey..." }`
-- **Errors**: `401 Unauthorized` (Invalid credentials)
-
-### POST `/api/auth/register`
-- **Purpose**: Register a new provider account.
-- **Body**: `{ "firstName": "Jane", "lastName": "Doe", "email": "jane@demo.com", "password": "secure" }`
+Interactive OpenAPI/Swagger UI is served at `/swagger-ui.html` (spec at `/v3/api-docs`).
 
 ---
 
-## Patient & Clinical Data (Requires `PROVIDER` role)
+## Authentication (`/api/auth`)
 
-### GET `/api/patients`
-- **Purpose**: Retrieve a list of patients the authenticated provider is authorized to view.
-- **Response (200 OK)**: `[ { "id": "uuid", "firstName": "John", "lastName": "Doe", ... } ]`
+### `POST /api/auth/register` (Public)
+Creates a new account with the unprivileged **`USER`** role (no clinical access until upgraded by an `ADMIN`).
+- **Request**: `{ "email": "user@example.com", "password": "SecurePassword123!", "firstName": "Jane", "lastName": "Doe" }`
+- **Response (`201 Created`)**: `{ "accessToken": "...", "refreshToken": "...", "expiresIn": 900, "user": { "id": "uuid", "email": "...", "roles": ["USER"], ... } }`
+- **Errors**: `400 Bad Request`, `409 Conflict` (email already registered)
 
-### GET `/api/patients/{id}`
-- **Purpose**: Retrieve details for a specific patient.
-- **Errors**: `403 Forbidden` (If the provider is not authorized for this specific patient).
+### `POST /api/auth/login` (Public)
+- **Request**: `{ "email": "provider@demo.com", "password": "Demo123!" }`
+- **Response (`200 OK`)**: `{ "accessToken": "...", "refreshToken": "...", "expiresIn": 900, "user": { ... } }`
+- **Errors**: `401 Unauthorized` (invalid credentials, disabled account, or temporary lockout after 5 failed attempts)
 
-### GET `/api/patients/{id}/encounters`
-- **Purpose**: Retrieve clinical encounters for the patient.
+### `POST /api/auth/refresh` (Public)
+Exchanges a valid refresh token (24-hour TTL) for a fresh access token (15-minute TTL) and refresh token.
+- **Request**: `{ "refreshToken": "..." }`
+- **Response (`200 OK`)**: `{ "accessToken": "...", "refreshToken": "...", "expiresIn": 900, "user": { ... } }`
+- **Errors**: `400 Bad Request`, `401 Unauthorized`
 
-### GET `/api/patients/{id}/observations`
-- **Purpose**: Retrieve clinical observations (vitals, labs).
-
-### GET `/api/patients/{id}/medications`
-- **Purpose**: Retrieve medication requests.
-
-### POST `/api/patients/{id}/sync`
-- **Purpose**: Trigger a synchronization with the upstream FHIR provider (ModMed/Mock) to fetch the latest clinical data.
-- **Response (200 OK)**: Empty body upon successful DB update.
+### `GET /api/auth/me` (Authenticated)
+- **Response (`200 OK`)**: Current `UserDto`
 
 ---
 
-## AI Insights (Requires `PROVIDER` role)
+## Patients (`/api/patients`)
+Requires role **`STAFF`**, **`PROVIDER`**, or **`ADMIN`** (`USER` receives `403 Forbidden`).
+Non-admin users (`STAFF`, `PROVIDER`) may only access patients assigned to them in `user_patient_assignments`; unassigned requests return `403 Forbidden` with generic `"Access is denied"` (no patient data leaked).
 
-### POST `/api/patients/{id}/ai/summary`
-- **Purpose**: Generate a grounded clinical summary based strictly on the patient's records.
-- **Body**: `{ "question": "Summarize recent lab observations" }` (Optional)
-- **Response (200 OK)**: 
+### `GET /api/patients`
+- **Query**: Spring `Pageable` (`page`, `size`, `sort`)
+- **Response (`200 OK`)**: `PagedResponse<Patient>` (`content`, `totalElements`, `totalPages`, `size`, `number`). Returns all patients for `ADMIN`, or only assigned patients for `STAFF`/`PROVIDER`.
+
+### `GET /api/patients/{id}`
+- **Response (`200 OK`)**: `Patient`
+- **Errors**: `403 Forbidden` (unassigned), `404 Not Found` (admin only when ID absent)
+
+### `GET /api/patients/fhir/{fhirId}`
+- **Response (`200 OK`)**: `Patient`
+- **Errors**: `403 Forbidden` (unassigned or unknown to non-admin), `404 Not Found` (admin only)
+
+### `POST /api/patients/fhir/{fhirId}/sync`
+- **Response (`200 OK`)**: Synced `Patient`
+- **Errors**: `403 Forbidden` (non-admin without assignment to that FHIR ID), `404 Not Found`
+
+### `POST /api/patients/sync`
+Bulk-syncs the Master Patient Index from the active FHIR provider into the local cache.
+- **Response (`200 OK`)**: `{ "synced": 2 }`
+
+---
+
+## Clinical Data (`/api/patients/{patientId}/clinical`)
+Requires role **`STAFF`**, **`PROVIDER`**, or **`ADMIN`** plus patient assignment (or `ADMIN`). All unassigned requests return `403 Forbidden`.
+
+- `GET /api/patients/{patientId}/clinical/encounters` → `Encounter[]`
+- `GET /api/patients/{patientId}/clinical/observations` → `Observation[]`
+- `GET /api/patients/{patientId}/clinical/appointments` → `Appointment[]`
+- `GET /api/patients/{patientId}/clinical/medications` → `Medication[]`
+- `POST /api/patients/{patientId}/clinical/sync` → `200 OK` (syncs encounters, observations, appointments, and medications from the active FHIR provider)
+
+---
+
+## AI Insights (`/api/patients/{id}/ai`)
+Requires role **`STAFF`**, **`PROVIDER`**, or **`ADMIN`** plus patient assignment (or `ADMIN`).
+
+### `POST /api/patients/{id}/ai/summary`
+- **Request (optional)**: `{ "question": "Summarize recent observations" }`
+- **Response (`200 OK`)**:
   ```json
   {
+    "auditLogId": "uuid",
     "patientId": "uuid",
-    "summary": "The patient recently had a normal blood pressure reading...",
-    "sources": [
-      { "resourceType": "Observation", "resourceId": "obs-123" }
+    "summary": "- Blood pressure was 120 mmHg [Observation/mock-obs-1 | 2024-05-01].",
+    "statements": [
+      {
+        "text": "Blood pressure was 120 mmHg.",
+        "sources": [
+          { "resourceType": "Observation", "resourceId": "mock-obs-1", "date": "2024-05-01" }
+        ]
+      }
     ],
-    "generatedBy": "llama3.1:8b",
-    "success": true,
-    "generatedAt": "2026-09-14T20:00:00Z"
+    "sources": [
+      { "resourceType": "Patient", "resourceId": "mock-patient-1", "date": "1970-01-01" },
+      { "resourceType": "Observation", "resourceId": "mock-obs-1", "date": "2024-05-01" }
+    ],
+    "generatedBy": "Ollama (llama3.1:8b)",
+    "grounded": true,
+    "disclaimer": "AI-generated summary. Verify against the source records.",
+    "generatedAt": "2026-12-23T07:00:00Z"
   }
   ```
-- **Errors**:
-  - `403 Forbidden` (IDOR blocked)
-  - `503 Service Unavailable` (Ollama backend is unreachable)
+- **Errors**: `403 Forbidden`, `404 Not Found`, `503 Service Unavailable` (Ollama unreachable or error)
+
+### `POST /api/patients/{id}/ai/summary/feedback`
+Records pilot-evaluation clinician accuracy feedback without storing clinical text.
+- **Request**: `{ "auditLogId": "uuid-or-null", "accurate": true }`
+- **Response (`201 Created`)**: `{ "id": "uuid", "auditLogId": "uuid", "patientId": "uuid", "accurate": true, "createdAt": "..." }`
+- **Errors**: `400 Bad Request` (invalid/mismatched `auditLogId` or missing `accurate`), `403 Forbidden`, `404 Not Found`
+
+---
+
+## Admin Management (`/api/admin/users`)
+Requires role **`ADMIN`** (`403 Forbidden` for all other roles).
+
+### `POST /api/admin/users/{userId}/patients/{patientId}`
+Assigns a patient to a user (idempotent).
+- **Response (`201 Created`)**: `{ "id": "uuid", "userId": "uuid", "patientId": "uuid", "createdAt": "..." }`
+
+### `DELETE /api/admin/users/{userId}/patients/{patientId}`
+Unassigns a patient from a user.
+- **Response (`204 No Content`)**
+
+### `PUT /api/admin/users/{userId}/role`
+Changes a user's role (`USER`, `STAFF`, `PROVIDER`, `ADMIN`).
+- **Request**: `{ "role": "PROVIDER" }`
+- **Response (`200 OK`)**: Updated `UserDto`
+- **Errors**: `400 Bad Request` (unknown role), `404 Not Found`

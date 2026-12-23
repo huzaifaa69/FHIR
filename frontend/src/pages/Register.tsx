@@ -41,6 +41,9 @@ const Register: React.FC = () => {
     try {
       const response = await api.post('/api/auth/register', formData);
       localStorage.setItem('token', response.data.accessToken);
+      if (response.data.refreshToken) {
+        localStorage.setItem('refreshToken', response.data.refreshToken);
+      }
       window.location.href = '/patients';
     } catch (err: any) {
       setError(err.response?.data?.message || 'Registration failed. Please try again.');

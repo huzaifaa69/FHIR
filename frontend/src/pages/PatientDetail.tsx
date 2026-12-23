@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { 
-  Box, Typography, Paper, Grid, Card, CardContent, 
+import {
+  Box, Typography, Paper, Grid, Card, CardContent,
   Button, CircularProgress, Alert, Tabs, Tab
 } from '@mui/material';
-import { ArrowLeft, User, Activity, FileText, Pill, Clock, Bot } from 'lucide-react';
+import { ArrowLeft, User, Activity, FileText, Pill, Clock, Bot, Calendar } from 'lucide-react';
 import api from '../api/axios';
-import type { Patient, Encounter, Observation, Medication } from '../types';
+import type { Patient, Encounter, Observation, Medication, Appointment } from '../types';
 import AiSummaryPanel from '../features/ai/AiSummaryPanel';
 
 interface TabPanelProps {
@@ -37,12 +37,13 @@ function CustomTabPanel(props: TabPanelProps) {
 const PatientDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  
+
   const [patient, setPatient] = useState<Patient | null>(null);
   const [encounters, setEncounters] = useState<Encounter[]>([]);
   const [observations, setObservations] = useState<Observation[]>([]);
   const [medications, setMedications] = useState<Medication[]>([]);
-  
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
+
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState('');
@@ -51,16 +52,18 @@ const PatientDetail: React.FC = () => {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [patientRes, encRes, obsRes, medRes] = await Promise.all([
+      const [patientRes, encRes, obsRes, medRes, apptRes] = await Promise.all([
         api.get<Patient>(`/api/patients/${id}`),
         api.get<Encounter[]>(`/api/patients/${id}/clinical/encounters`),
         api.get<Observation[]>(`/api/patients/${id}/clinical/observations`),
         api.get<Medication[]>(`/api/patients/${id}/clinical/medications`),
+        api.get<Appointment[]>(`/api/patients/${id}/clinical/appointments`),
       ]);
       setPatient(patientRes.data);
       setEncounters(encRes.data);
       setObservations(obsRes.data);
       setMedications(medRes.data);
+      setAppointments(apptRes.data);
     } catch (err: any) {
       setError(err.response?.data?.message || 'Failed to load patient data');
     } finally {
@@ -102,8 +105,8 @@ const PatientDetail: React.FC = () => {
   return (
     <Box>
       <Box sx={{ display: 'flex', alignItems: 'center', mb: 3 }}>
-        <Button 
-          startIcon={<ArrowLeft size={16} />} 
+        <Button
+          startIcon={<ArrowLeft size={16} />}
           onClick={() => navigate('/patients')}
           color="inherit"
           sx={{ mr: 2 }}
@@ -113,8 +116,8 @@ const PatientDetail: React.FC = () => {
         <Typography variant="h4" sx={{ flexGrow: 1, fontWeight: 700 }}>
           {patient.lastName}, {patient.firstName}
         </Typography>
-        <Button 
-          variant="outlined" 
+        <Button
+          variant="outlined"
           startIcon={syncing ? <CircularProgress size={16} /> : <Activity size={16} />}
           onClick={handleSync}
           disabled={syncing}
@@ -133,10 +136,10 @@ const PatientDetail: React.FC = () => {
               </Box>
               <Typography variant="body2" color="text.secondary">DOB</Typography>
               <Typography variant="body1" sx={{ mb: 1, fontWeight: 500 }}>{patient.birthDate}</Typography>
-              
+
               <Typography variant="body2" color="text.secondary">Gender</Typography>
               <Typography variant="body1" sx={{ mb: 1, fontWeight: 500, textTransform: 'capitalize' }}>{patient.gender}</Typography>
-              
+
               <Typography variant="body2" color="text.secondary">FHIR ID</Typography>
               <Typography variant="body2" sx={{ fontFamily: 'monospace', bgcolor: 'grey.100', p: 0.5, borderRadius: 1, display: 'inline-block' }}>
                 {patient.fhirId}
@@ -144,78 +147,105 @@ const PatientDetail: React.FC = () => {
             </CardContent>
           </Card>
         </Grid>
-        
+
         <Grid size={{ xs: 12, md: 8 }}>
           <Card elevation={0} sx={{ height: '100%' }}>
             <CardContent>
-               <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
-                  <Tabs value={tabValue} onChange={(_, v) => setTabValue(v)}>
-                    <Tab icon={<FileText size={18} />} iconPosition="start" label="Encounters" />
-                    <Tab icon={<Activity size={18} />} iconPosition="start" label="Vitals & Labs" />
-                    <Tab icon={<Pill size={18} />} iconPosition="start" label="Medications" />
-                    <Tab icon={<Bot size={18} />} iconPosition="start" label="AI Summary" />
-                  </Tabs>
-                </Box>
-                
-                <CustomTabPanel value={tabValue} index={0}>
-                  {encounters.length === 0 ? (
-                    <Typography color="text.secondary">No encounters recorded.</Typography>
-                  ) : (
-                    <Box>
-                      {encounters.map(enc => (
-                        <Paper key={enc.id} sx={{ p: 2, mb: 2, bgcolor: 'grey.50' }} elevation={0}>
-                          <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                            <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Encounter</Typography>
-                            <Typography variant="body2" sx={{ color: 'primary.main', fontWeight: 500, textTransform: 'capitalize' }}>{enc.status}</Typography>
-                          </Box>
-                          <Typography variant="body2" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', mt: 1 }}>
-                            <Clock size={14} style={{ marginRight: 4 }}/> 
-                            {new Date(enc.startTime).toLocaleString()}
-                          </Typography>
-                        </Paper>
-                      ))}
-                    </Box>
-                  )}
-                </CustomTabPanel>
-                
-                <CustomTabPanel value={tabValue} index={1}>
-                  {observations.length === 0 ? (
-                    <Typography color="text.secondary">No observations recorded.</Typography>
-                  ) : (
-                    <Grid container spacing={2}>
-                      {observations.map(obs => (
-                        <Grid size={{ xs: 12, sm: 6 }} key={obs.id}>
-                          <Paper sx={{ p: 2, border: '1px solid', borderColor: 'grey.200' }} elevation={0}>
-                            <Typography variant="body2" color="text.secondary">{obs.codeDisplay}</Typography>
-                            <Box sx={{ display: 'flex', alignItems: 'baseline', mt: 0.5 }}>
-                              <Typography variant="h5" sx={{ fontWeight: 700, mr: 0.5 }}>{obs.value}</Typography>
-                              <Typography variant="body2" color="text.secondary">{obs.unit}</Typography>
-                            </Box>
-                          </Paper>
-                        </Grid>
-                      ))}
-                    </Grid>
-                  )}
-                </CustomTabPanel>
+              <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
+                <Tabs value={tabValue} onChange={(_, v) => setTabValue(v)} variant="scrollable" scrollButtons="auto">
+                  <Tab icon={<FileText size={18} />} iconPosition="start" label="Encounters" />
+                  <Tab icon={<Activity size={18} />} iconPosition="start" label="Vitals & Labs" />
+                  <Tab icon={<Pill size={18} />} iconPosition="start" label="Medications" />
+                  <Tab icon={<Calendar size={18} />} iconPosition="start" label="Appointments" />
+                  <Tab icon={<Bot size={18} />} iconPosition="start" label="AI Summary" />
+                </Tabs>
+              </Box>
 
-                <CustomTabPanel value={tabValue} index={2}>
-                  {medications.length === 0 ? (
-                    <Typography color="text.secondary">No active medications.</Typography>
-                  ) : (
-                    <Box>
-                      {medications.map(med => (
-                        <Box key={med.id} sx={{ py: 1.5, borderBottom: '1px solid', borderColor: 'grey.200', '&:last-child': { border: 0 } }}>
-                          <Typography variant="subtitle2">{med.medicationDisplay}</Typography>
-                          <Typography variant="body2" color="text.secondary">Authored: {new Date(med.authoredOn).toLocaleDateString()}</Typography>
+              <CustomTabPanel value={tabValue} index={0}>
+                {encounters.length === 0 ? (
+                  <Typography color="text.secondary">No encounters recorded.</Typography>
+                ) : (
+                  <Box>
+                    {encounters.map(enc => (
+                      <Paper key={enc.id} sx={{ p: 2, mb: 2, bgcolor: 'grey.50' }} elevation={0}>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
+                          <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Encounter</Typography>
+                          <Typography variant="body2" sx={{ color: 'primary.main', fontWeight: 500, textTransform: 'capitalize' }}>{enc.status}</Typography>
                         </Box>
-                      ))}
-                    </Box>
-                  )}
-                </CustomTabPanel>
+                        <Typography variant="body2" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', mt: 1 }}>
+                          <Clock size={14} style={{ marginRight: 4 }} />
+                          {new Date(enc.startTime).toLocaleString()}
+                        </Typography>
+                      </Paper>
+                    ))}
+                  </Box>
+                )}
+              </CustomTabPanel>
 
-                <CustomTabPanel value={tabValue} index={3}>
-                  <AiSummaryPanel patientId={patient.id} />
-                </CustomTabPanel>
+              <CustomTabPanel value={tabValue} index={1}>
+                {observations.length === 0 ? (
+                  <Typography color="text.secondary">No observations recorded.</Typography>
+                ) : (
+                  <Grid container spacing={2}>
+                    {observations.map(obs => (
+                      <Grid size={{ xs: 12, sm: 6 }} key={obs.id}>
+                        <Paper sx={{ p: 2, border: '1px solid', borderColor: 'grey.200' }} elevation={0}>
+                          <Typography variant="body2" color="text.secondary">{obs.codeDisplay}</Typography>
+                          <Box sx={{ display: 'flex', alignItems: 'baseline', mt: 0.5 }}>
+                            <Typography variant="h5" sx={{ fontWeight: 700, mr: 0.5 }}>{obs.value}</Typography>
+                            <Typography variant="body2" color="text.secondary">{obs.unit}</Typography>
+                          </Box>
+                        </Paper>
+                      </Grid>
+                    ))}
+                  </Grid>
+                )}
+              </CustomTabPanel>
+
+              <CustomTabPanel value={tabValue} index={2}>
+                {medications.length === 0 ? (
+                  <Typography color="text.secondary">No active medications.</Typography>
+                ) : (
+                  <Box>
+                    {medications.map(med => (
+                      <Box key={med.id} sx={{ py: 1.5, borderBottom: '1px solid', borderColor: 'grey.200', '&:last-child': { border: 0 } }}>
+                        <Typography variant="subtitle2">{med.medicationDisplay}</Typography>
+                        <Typography variant="body2" color="text.secondary">Authored: {new Date(med.authoredOn).toLocaleDateString()}</Typography>
+                      </Box>
+                    ))}
+                  </Box>
+                )}
+              </CustomTabPanel>
+
+              <CustomTabPanel value={tabValue} index={3}>
+                {appointments.length === 0 ? (
+                  <Typography color="text.secondary">No appointments recorded.</Typography>
+                ) : (
+                  <Box>
+                    {appointments.map(appt => (
+                      <Paper key={appt.id} sx={{ p: 2, mb: 2, bgcolor: 'grey.50' }} elevation={0}>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                            {appt.description || 'Appointment'}
+                          </Typography>
+                          <Typography variant="body2" sx={{ color: 'primary.main', fontWeight: 500, textTransform: 'capitalize' }}>
+                            {appt.status}
+                          </Typography>
+                        </Box>
+                        <Typography variant="body2" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', mt: 1 }}>
+                          <Clock size={14} style={{ marginRight: 4 }} />
+                          {appt.startTime ? new Date(appt.startTime).toLocaleString() : 'Time not scheduled'}
+                          {appt.endTime ? ` — ${new Date(appt.endTime).toLocaleTimeString()}` : ''}
+                        </Typography>
+                      </Paper>
+                    ))}
+                  </Box>
+                )}
+              </CustomTabPanel>
+
+              <CustomTabPanel value={tabValue} index={4}>
+                <AiSummaryPanel patientId={patient.id} />
+              </CustomTabPanel>
             </CardContent>
           </Card>
         </Grid>

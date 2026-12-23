@@ -1,73 +1,91 @@
 # FHIR Patient Insights Platform
 
 ## Overview
-The FHIR Patient Insights Platform is a robust healthcare interoperability prototype designed to demonstrate secure, FHIR-based integration with modern electronic health record (EHR) ecosystems (such as ModMed). It aggregates a patient's clinical data—including encounters, observations, appointments, and medications—into a streamlined clinical dashboard. Furthermore, it leverages a grounded Local AI architecture (Ollama with Llama 3.1) to securely summarize authorized patient records without exposing Protected Health Information (PHI) to external LLM APIs. The entire platform is guarded by a strict Role-Based Access Control (RBAC) and JWT authentication framework to prevent cross-patient data leakage (IDOR).
+The FHIR Patient Insights Platform is a healthcare interoperability prototype designed to demonstrate secure, FHIR R4-based integration with EHR ecosystems (including a ModMed-oriented adapter architecture). It synchronizes and caches a patient's clinical data—encounters, observations, medications, and appointments—in a React clinical dashboard and provides grounded local AI summarization via Ollama (Llama 3.1 8B) without sending patient data to external LLM APIs. Access is enforced with JWT authentication (with refresh-token rotation), Role-Based Access Control (`USER`, `STAFF`, `PROVIDER`, `ADMIN`), and database-backed patient-level assignments (`user_patient_assignments`) across every patient, clinical, and AI endpoint.
 
 ## Key Capabilities
-- **FHIR R4 Integration**: Synchronizes standard clinical resources from an abstracted FHIR provider.
-- **Patient Dashboard**: Clean, clinical-grade React dashboard for viewing encounters, observations, and medications.
-- **ModMed Adapter Architecture**: Designed with an abstraction layer that permits a mock FHIR implementation or a targeted ModMed adapter.
-- **JWT & RBAC Security**: Strict patient-level data authorization prevents IDOR attacks and mandates proper provider roles.
-- **Grounded AI Summarization**: Local AI reads only the authorized clinical context (retrieved safely from the backend) to summarize patient history.
-- **Prompt-Injection Defenses & Audit Logging**: Safe context generation and deterministic source tracking ensure the AI cannot invent resources or act as a diagnostic tool.
-- **Automated Testing & CI/CD**: 33 backend tests (with Testcontainers and JaCoCo coverage) and 6 frontend component tests governed by GitHub Actions.
-- **Docker Deployment**: Multi-stage, production-oriented Docker configuration featuring Nginx reverse-proxying.
+- **FHIR R4 Integration**: Synchronizes Patient, Encounter, Observation, MedicationRequest, and Appointment resources through an abstracted `FhirProviderClient` layer (`MockFhirProviderAdapter` by default, plus a `ModMedFhirProviderAdapter` tested against WireMock).
+- **Clinical Dashboard**: React/TypeScript UI displaying patient demographics, encounters, vitals & labs, medications, appointments, and grounded AI summaries.
+- **Database-Backed Patient-Level Access Control**: `ADMIN` can access all patients; `STAFF` and `PROVIDER` can access only patients explicitly assigned to them in `user_patient_assignments`; newly self-registered `USER` accounts have no clinical access until upgraded by an `ADMIN`.
+- **Admin Management Endpoints**: `ADMIN`-only APIs to assign/unassign patients to users and update user roles.
+- **Grounded AI Summarization & Pilot Feedback**: Local Ollama summarization enclosed in `<PatientRecords>` delimiters, per-statement source citations validated strictly against backend records, `"Not in the record"` fallback for missing data, visible clinical disclaimer, non-PHI audit logging, and clinician accurate/inaccurate feedback persistence.
+- **Automated Testing & CI/CD**: 62 backend tests (61 H2/unit/integration tests + 1 PostgreSQL Testcontainers integration test) with JaCoCo coverage and 10 frontend Vitest tests configured in GitHub Actions (`.github/workflows/ci.yml`).
+- **Containerized Deployment Config**: Multi-stage Dockerfiles, `docker-compose.yml`, and Nginx reverse proxy configuration (structural config committed; local Docker runtime was not verified because Docker Engine was unavailable on the dev machine).
 
 ## Architecture Diagram
 ```mermaid
 flowchart TD
-    U["User Browser"] -->|HTTPS| N["Nginx Reverse Proxy"]
+    U["User Browser"] -->|HTTP/HTTPS| N["Nginx Reverse Proxy"]
 
-    N -->|Serves| R["React SPA - Vite"]
-    N -->|Proxies /api| S["Spring Boot 3 - Java 21"]
+    N -->|Serves| R["React SPA (Vite)"]
+    N -->|Proxies /api| S["Spring Boot 3 (Java 21)"]
 
-    S --> SEC["JWT and RBAC Security"]
-    SEC --> C["Clinical Data Service"]
-    SEC --> AI["Patient AI Service"]
+    S --> SEC["JWT + RBAC + PatientAuthorizationService"]
+    SEC --> C["Patient & Clinical Services"]
+    SEC --> AI["PatientAiService"]
 
     C --> F["FHIR Provider Factory"]
-    C --> DB[("PostgreSQL")]
+    C --> DB[("PostgreSQL (prod) / H2 (dev)")]
 
-    F -->|FHIR API| M["Mock FHIR Provider"]
-    F -.->|FHIR API| MM["ModMed FHIR Adapter"]
+    F -->|Default| M["MockFhirProviderAdapter"]
+    F -.->|Configured via fhir.provider=modmed| MM["ModMedFhirProviderAdapter"]
 
-    AI --> CB["Patient Context Builder"]
-    AI --> LP["LLM Provider Abstraction"]
-    LP <--> O["Ollama - Llama 3.1 8B"]
+    AI --> CB["PatientContextBuilder (<PatientRecords>)"]
+    AI --> PARSE["AiSummaryStatementParser"]
+    AI --> LP["OllamaLlmProvider"]
+    LP <--> O["Ollama (Llama 3.1 8B)"]
 ```
 
 ## Technology Stack
 | Technology | Purpose |
 |------------|---------|
-| **Java 21 / Spring Boot** | Backend REST API, Security, Business Logic |
-| **PostgreSQL / Flyway** | Relational Database & Schema Migrations |
-| **HAPI FHIR R4** | Parsing and mapping FHIR healthcare resources |
-| **Ollama (Llama 3.1)** | Local, privacy-preserving LLM for summarization |
-| **React 18 / Vite** | Fast, responsive frontend Single Page Application |
-| **Material UI** | Professional, accessible clinical interface components |
-| **Testcontainers** | Integration testing against real PostgreSQL instances |
-| **Docker & Nginx** | Production-oriented containerized deployment |
+| **Java 21 / Spring Boot 3.3** | Backend REST API, Spring Security, JPA, Actuator |
+| **PostgreSQL 15 / Flyway (`V1`–`V8`)** | Production relational database and schema migrations |
+| **H2 Database** | In-memory database for `dev` and unit/MockMvc `test` profiles |
+| **HAPI FHIR R4** | FHIR R4 resource parsing, validation, and client adapter |
+| **Ollama (`llama3.1:8b`)** | Local, privacy-preserving LLM for grounded summarization |
+| **React 19 / TypeScript / Vite 8** | Frontend SPA with Material UI and Axios refresh-token interceptor |
+| **Vitest 5 / Testing Library** | Frontend component and auth-interceptor tests |
+| **Testcontainers / JaCoCo** | Real PostgreSQL integration testing and backend coverage reporting |
+| **Docker & Nginx** | Multi-stage container builds and reverse proxy configuration |
 
-## Project Architecture
-The project is strictly divided into two primary workspaces:
-- `backend/`: A Gradle-based Spring Boot application utilizing domain-driven package structuring (`com.fhirplatform.patient`, `com.fhirplatform.clinical`, `com.fhirplatform.ai`).
-- `frontend/`: A Vite-based React application utilizing feature-based folder structuring (`src/features/ai`, `src/features/patient`) and MUI themes.
+## Roles & Access Control
+| Role | Clinical & AI Access | Notes |
+|------|----------------------|-------|
+| **`USER`** | None (`403 Forbidden`) | Default role assigned on self-registration (`POST /api/auth/register`). |
+| **`STAFF`** | Assigned patients only | Access governed by `user_patient_assignments`; unassigned requests return `403` with generic error messages. |
+| **`PROVIDER`** | Assigned patients only | Same clinical/AI endpoints as `STAFF`, strictly scoped to assigned patients. |
+| **`ADMIN`** | All patients | Can assign/unassign patients (`POST`/`DELETE /api/admin/users/{userId}/patients/{patientId}`) and change user roles (`PUT /api/admin/users/{userId}/role`). |
 
-## Security & AI Principles
-Security is treated as a first-class citizen. 
-1. **Authorization**: JWT-based authentication mandates users hold the `PROVIDER` role for clinical access. Bounded IDOR checks ensure a provider can only access data explicitly linked to their authorized patients.
-2. **AI Guardrails**: The LLM is restricted to a summarizing role. The system constructs a bounded context from database records. Deterministic tracking ensures every statement is linked to an authoritative FHIR resource ID. Raw PHI is excluded from systemic AI audit logs.
+## Documentation
+- [DEPLOYMENT.md](DEPLOYMENT.md) — Local development, environment variables, Docker Compose, and CI setup
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — System, auth, FHIR sync, access control, and AI flows
+- [docs/SECURITY.md](docs/SECURITY.md) — Authentication, RBAC, patient-level ACL, secrets, and AI guardrails
+- [docs/API.md](docs/API.md) — REST API reference (OpenAPI/Swagger UI available at `/swagger-ui.html`)
+- [docs/AI.md](docs/AI.md) — Grounded summarization pipeline, `<PatientRecords>` fencing, citations, and feedback
+- [docs/DATABASE.md](docs/DATABASE.md) — Flyway migrations (`V1`–`V8`) and entity-relationship diagram
+- [docs/RESUME_PROJECT.md](docs/RESUME_PROJECT.md) — Accurate project summary and technical talking points
 
-## FHIR & ModMed Integration
-This platform features a **FHIR Provider Abstraction** layer (`FhirProviderClient`). By default, it operates against a synthetic **Mock FHIR Provider** to simulate EHR payloads without real credentials. The architecture contains a dedicated ModMed adapter, demonstrating how this application can integrate into the ModMed API ecosystem. 
-*Note: This is a prototype architecture. It is NOT connected to a live ModMed production environment and contains no real ModMed credentials.*
+## Local Quick Start (`dev` Profile)
+```bash
+# Terminal 1 — Backend (H2 in-memory DB + DemoDataSeeder)
+cd backend
+./gradlew bootRun --args="--spring.profiles.active=dev"   # Windows: .\gradlew.bat bootRun --args="--spring.profiles.active=dev"
 
-## Local Development & Docker Deployment
-For exhaustive instructions on running the application locally (via H2 and Vite) or via Docker Compose (PostgreSQL and Nginx), please refer to the [DEPLOYMENT.md](DEPLOYMENT.md) documentation.
+# Terminal 2 — Frontend (requires Node 22+)
+cd frontend
+npm ci
+npm run dev
+```
 
-*Note: During development, Docker runtime orchestration verification was environment-blocked, meaning local `docker-compose up` was structurally validated but not executed in a live Docker Engine environment.*
+Demo accounts seeded **only** in `dev` and `demo` profiles (password: `Demo123!`):
+- `admin@demo.com` (`ADMIN` — all patients)
+- `provider@demo.com` (`PROVIDER` — assigned `mock-patient-1`, `mock-patient-2`)
+- `staff@demo.com` (`STAFF` — assigned `mock-patient-1`)
+- `user@demo.com` (`USER` — no clinical access)
 
-## Known Limitations & Future Improvements
-- **Authentication**: JWTs are currently stored in `localStorage` for SPA convenience. A future production-hardening phase should migrate this to secure, `HttpOnly`, `SameSite` cookies to mitigate XSS risks.
-- **AI Hardware**: The LLM relies on local Ollama processing. Production deployment would require dedicated GPU infrastructure or a secure BAA-covered cloud AI provider.
-- **Synthetic Data**: All current implementation and testing rely on synthetic mock data. Real EHR integration requires live API credentials and staging environment validation.
+## Known Limitations & Pilot Review Items
+- **Token Storage**: Access and refresh JWTs are stored in browser `localStorage` (automatic silent refresh is implemented, but `localStorage` has XSS exposure; migrate to `HttpOnly`, `SameSite` cookies before production).
+- **Docker Verification**: Dockerfiles, `nginx.conf`, and `docker-compose.yml` are committed, but local Docker runtime (`docker compose up`, `nginx -t` in container, and local Testcontainers execution) was not executed locally because Docker Engine was unavailable.
+- **ModMed Integration**: Prototype adapter tested against WireMock only — no live ModMed production credentials or OAuth 2.0 SMART launch flow are connected.
+- **Compliance & Data**: Not HIPAA/ONC certified. `DemoDataSeeder` runs only under `dev`/`demo` profiles; production deployments require explicit `JWT_SECRET` (≥ 32 chars) and `DB_PASSWORD` environment variables.

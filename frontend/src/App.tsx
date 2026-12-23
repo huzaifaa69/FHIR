@@ -7,7 +7,7 @@ import PatientDetail from './pages/PatientDetail';
 import Register from './pages/Register';
 
 function App() {
-  const isAuthenticated = !!localStorage.getItem('token');
+  const isAuthenticated = Boolean(localStorage.getItem('token') || localStorage.getItem('refreshToken'));
 
   return (
     <BrowserRouter>
