@@ -1,0 +1,488 @@
+#!/usr/bin/env python3
+"""Evaluate grounded AI clinical summaries across synced synthetic patients.
+
+Logs in as the demo provider (default: provider@demo.com), calls
+POST /api/patients/{id}/ai/summary twice per patient, pulls every cited source
+record from the app database via the authenticated clinical APIs, and writes:
+  - evaluation/results.csv          (one row per statement + manual grading columns)
+  - evaluation/patient_summary.csv  (one row per patient + run1/run2 word overlap)
+
+Uses Python 3 standard library only (no third-party packages required).
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+NOT_IN_RECORD = "Not in the record"
+TOKEN_REFRESH_INTERVAL_SECONDS = 600  # Refresh proactively before 15-min JWT expiry
+WORD_RE = re.compile(r"[a-z0-9]+(?:\.[0-9]+)?")
+
+
+def clean_one_line(value: Any) -> str:
+    if value is None:
+        return ""
+    return re.sub(r"\s+", " ", str(value)).strip()
+
+
+def tokenize(texts: list[str]) -> set[str]:
+    tokens: set[str] = set()
+    for text in texts:
+        tokens.update(WORD_RE.findall(text.lower()))
+    return tokens
+
+
+def word_overlap_jaccard(run1_texts: list[str], run2_texts: list[str]) -> float:
+    w1 = tokenize(run1_texts)
+    w2 = tokenize(run2_texts)
+    union = w1 | w2
+    if not union:
+        return 1.0
+    return round(len(w1 & w2) / len(union), 4)
+
+
+class ApiClient:
+    """Minimal stdlib HTTP JSON client with automatic JWT refresh."""
+
+    def __init__(self, base_url: str, email: str, password: str, timeout: int) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.email = email
+        self.password = password
+        self.timeout = timeout
+        self.access_token: str | None = None
+        self.refresh_token: str | None = None
+        self.token_obtained_at: float = 0.0
+
+        parsed = urllib.parse.urlparse(self.base_url)
+        if parsed.hostname in ("localhost", "127.0.0.1", "::1"):
+            # Bypass host HTTP_PROXY variables for local loopback calls
+            self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        else:
+            self.opener = urllib.request.build_opener()
+
+    def _raw_request(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+        auth: bool = True,
+        timeout: int | None = None,
+    ) -> Any:
+        url = f"{self.base_url}{path}"
+        headers = {"Accept": "application/json"}
+        data: bytes | None = None
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+            data = json.dumps(body).encode("utf-8")
+        if auth and self.access_token:
+            headers["Authorization"] = f"Bearer {self.access_token}"
+
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        with self.opener.open(req, timeout=timeout or self.timeout) as resp:
+            raw = resp.read().decode("utf-8")
+            return json.loads(raw) if raw.strip() else None
+
+    def login(self) -> dict[str, Any]:
+        payload = self._raw_request(
+            "POST",
+            "/api/auth/login",
+            body={"email": self.email, "password": self.password},
+            auth=False,
+            timeout=30,
+        )
+        self.access_token = payload["accessToken"]
+        self.refresh_token = payload.get("refreshToken")
+        self.token_obtained_at = time.monotonic()
+        return payload
+
+    def ensure_fresh_token(self) -> None:
+        if not self.access_token:
+            self.login()
+            return
+        if (time.monotonic() - self.token_obtained_at) >= TOKEN_REFRESH_INTERVAL_SECONDS:
+            self._refresh_or_relogin()
+
+    def _refresh_or_relogin(self) -> None:
+        if self.refresh_token:
+            try:
+                payload = self._raw_request(
+                    "POST",
+                    "/api/auth/refresh",
+                    body={"refreshToken": self.refresh_token},
+                    auth=False,
+                    timeout=30,
+                )
+                self.access_token = payload["accessToken"]
+                self.refresh_token = payload.get("refreshToken", self.refresh_token)
+                self.token_obtained_at = time.monotonic()
+                return
+            except Exception:
+                pass
+        self.login()
+
+    def request_json(
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+        timeout: int | None = None,
+    ) -> Any:
+        self.ensure_fresh_token()
+        try:
+            return self._raw_request(method, path, body=body, auth=True, timeout=timeout)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 401:
+                self._refresh_or_relogin()
+                return self._raw_request(method, path, body=body, auth=True, timeout=timeout)
+            detail = exc.read().decode("utf-8", errors="replace")
+            raise RuntimeError(f"{method} {path} failed with HTTP {exc.code}: {detail}") from exc
+
+
+def format_patient_record(p: dict[str, Any]) -> str:
+    name = f"{clean_one_line(p.get('firstName'))} {clean_one_line(p.get('lastName'))}".strip()
+    return (
+        f"Patient/{clean_one_line(p.get('fhirId'))}: "
+        f"Name={name} | Gender={clean_one_line(p.get('gender'))} | "
+        f"BirthDate={clean_one_line(p.get('birthDate'))} | Active={p.get('active')}"
+    )
+
+
+def format_observation_record(o: dict[str, Any]) -> str:
+    val = clean_one_line(o.get("value"))
+    unit = clean_one_line(o.get("unit"))
+    val_unit = f"{val} {unit}".strip()
+    return (
+        f"Observation/{clean_one_line(o.get('fhirId'))}: "
+        f"{clean_one_line(o.get('codeDisplay'))} "
+        f"(code={clean_one_line(o.get('code'))}, category={clean_one_line(o.get('category'))}, "
+        f"status={clean_one_line(o.get('status'))}) = {val_unit} | "
+        f"Date={clean_one_line(o.get('effectiveTime'))}"
+    )
+
+
+def format_encounter_record(e: dict[str, Any]) -> str:
+    return (
+        f"Encounter/{clean_one_line(e.get('fhirId'))}: "
+        f"Class={clean_one_line(e.get('classCode'))} | "
+        f"Status={clean_one_line(e.get('status'))} | "
+        f"Start={clean_one_line(e.get('startTime'))} | "
+        f"End={clean_one_line(e.get('endTime'))}"
+    )
+
+
+def format_medication_record(m: dict[str, Any]) -> str:
+    dosage = clean_one_line(m.get("dosageInstruction"))
+    dosage_part = f" | Dosage={dosage}" if dosage else ""
+    return (
+        f"MedicationRequest/{clean_one_line(m.get('fhirId'))}: "
+        f"{clean_one_line(m.get('medicationDisplay'))} "
+        f"(code={clean_one_line(m.get('medicationCode'))}, status={clean_one_line(m.get('status'))}, "
+        f"intent={clean_one_line(m.get('intent'))}) | "
+        f"AuthoredOn={clean_one_line(m.get('authoredOn'))}{dosage_part}"
+    )
+
+
+def format_appointment_record(a: dict[str, Any]) -> str:
+    return (
+        f"Appointment/{clean_one_line(a.get('fhirId'))}: "
+        f"{clean_one_line(a.get('description'))} "
+        f"(status={clean_one_line(a.get('status'))}) | "
+        f"Start={clean_one_line(a.get('startTime'))} | "
+        f"End={clean_one_line(a.get('endTime'))}"
+    )
+
+
+def build_source_record_index(client: ApiClient, patient: dict[str, Any]) -> dict[tuple[str, str], str]:
+    """Pull all database records for one patient and index them by (type_lower, fhir_id)."""
+    pid = patient["id"]
+    index: dict[tuple[str, str], str] = {}
+
+    if patient.get("fhirId"):
+        index[("patient", str(patient["fhirId"]))] = format_patient_record(patient)
+
+    for obs in client.request_json("GET", f"/api/patients/{pid}/clinical/observations") or []:
+        fid = obs.get("fhirId")
+        if fid is not None:
+            index[("observation", str(fid))] = format_observation_record(obs)
+
+    for enc in client.request_json("GET", f"/api/patients/{pid}/clinical/encounters") or []:
+        fid = enc.get("fhirId")
+        if fid is not None:
+            index[("encounter", str(fid))] = format_encounter_record(enc)
+
+    for med in client.request_json("GET", f"/api/patients/{pid}/clinical/medications") or []:
+        fid = med.get("fhirId")
+        if fid is not None:
+            formatted = format_medication_record(med)
+            index[("medicationrequest", str(fid))] = formatted
+            index[("medication", str(fid))] = formatted
+
+    for appt in client.request_json("GET", f"/api/patients/{pid}/clinical/appointments") or []:
+        fid = appt.get("fhirId")
+        if fid is not None:
+            index[("appointment", str(fid))] = format_appointment_record(appt)
+
+    return index
+
+
+def lookup_source_texts(sources: list[dict[str, Any]], record_index: dict[tuple[str, str], str]) -> tuple[str, str]:
+    cited_tags: list[str] = []
+    record_texts: list[str] = []
+    for src in sources or []:
+        rtype = clean_one_line(src.get("resourceType"))
+        rid = clean_one_line(src.get("resourceId"))
+        tag = f"{rtype}/{rid}" if rtype else rid
+        cited_tags.append(tag)
+        full_text = record_index.get((rtype.lower(), rid))
+        if full_text:
+            record_texts.append(full_text)
+        else:
+            record_texts.append(f"[Record not found in DB: {tag}]")
+    return "; ".join(cited_tags), " || ".join(record_texts)
+
+
+def call_summary_with_retry(
+    client: ApiClient,
+    patient_id: str,
+    question: str,
+    timeout: int,
+    retries: int = 1,
+) -> dict[str, Any]:
+    body = {"question": question} if question else {}
+    last_err: Exception | None = None
+    for attempt in range(retries + 1):
+        try:
+            return client.request_json(
+                "POST",
+                f"/api/patients/{patient_id}/ai/summary",
+                body=body,
+                timeout=timeout,
+            )
+        except Exception as exc:
+            last_err = exc
+            if attempt < retries:
+                time.sleep(2)
+    assert last_err is not None
+    raise last_err
+
+
+def main() -> int:
+    eval_dir = Path(__file__).resolve().parent
+
+    parser = argparse.ArgumentParser(
+        description="Evaluate AI clinical summaries across synced synthetic patients."
+    )
+    parser.add_argument("--base-url", default="http://localhost:8080", help="Backend base URL")
+    parser.add_argument("--email", default="provider@demo.com", help="Demo provider email")
+    parser.add_argument("--password", default="Demo123!", help="Demo provider password")
+    parser.add_argument("--limit", type=int, default=20, help="Max patients to evaluate (0 = all)")
+    parser.add_argument("--runs", type=int, default=2, help="Summary runs per patient (default: 2)")
+    parser.add_argument("--question", default="", help="Optional custom question passed to AI summary")
+    parser.add_argument("--timeout", type=int, default=600, help="Per-request HTTP timeout in seconds (default: 600)")
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Append to existing CSVs and skip patients already present in patient_summary.csv",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=eval_dir,
+        help="Output directory (defaults to evaluation/)",
+    )
+    args = parser.parse_args()
+
+    out_dir: Path = args.output_dir.resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    results_path = out_dir / "results.csv"
+    summary_path = out_dir / "patient_summary.csv"
+
+    client = ApiClient(args.base_url, args.email, args.password, timeout=args.timeout)
+    print(f"Logging in as {args.email} at {args.base_url} ...", flush=True)
+    auth = client.login()
+    roles = auth.get("user", {}).get("roles", [])
+    print(f"Authenticated (roles={roles}). Fetching assigned patients...", flush=True)
+
+    page = client.request_json("GET", "/api/patients?page=0&size=100", timeout=30)
+    patients = sorted(
+        page.get("content", []),
+        key=lambda p: (
+            (p.get("lastName") or "").lower(),
+            (p.get("firstName") or "").lower(),
+            str(p.get("fhirId") or ""),
+        ),
+    )
+    if args.limit > 0:
+        patients = patients[: args.limit]
+
+    if not patients:
+        print("ERROR: No patients available for this user. Sync and assign patients first.", file=sys.stderr)
+        return 1
+
+    completed_ids: set[str] = set()
+    if args.resume and summary_path.exists() and results_path.exists():
+        with summary_path.open("r", encoding="utf-8", newline="") as existing_f:
+            for row in csv.DictReader(existing_f):
+                if row.get("patient_id"):
+                    completed_ids.add(row["patient_id"])
+        print(f"Resuming: skipping {len(completed_ids)} already-evaluated patient(s).", flush=True)
+
+    file_mode = "a" if (args.resume and completed_ids) else "w"
+    write_header = file_mode == "w"
+
+    print(
+        f"Evaluating {len(patients)} patients x {args.runs} runs -> {results_path.name}, {summary_path.name}",
+        flush=True,
+    )
+
+    results_fieldnames = [
+        "patient_id",
+        "run_number",
+        "statement_text",
+        "cited_sources",
+        "verified",
+        "cited_source_records",
+        "correct (Y/N)",
+        "citation_right (Y/N)",
+        "invented (Y/N)",
+    ]
+    summary_fieldnames = [
+        "patient_id",
+        "patient_name",
+        "total_statements",
+        "run1_statements",
+        "run2_statements",
+        "verified_count",
+        "unverified_count",
+        "not_in_record_count",
+        "run1_run2_word_overlap",
+    ]
+
+    total_statements_all = 0
+    total_verified_all = 0
+    total_unverified_all = 0
+    total_not_in_record_all = 0
+    overlaps: list[float] = []
+    started_all = time.monotonic()
+
+    with (
+        results_path.open(file_mode, encoding="utf-8", newline="") as res_f,
+        summary_path.open(file_mode, encoding="utf-8", newline="") as sum_f,
+    ):
+        res_writer = csv.DictWriter(res_f, fieldnames=results_fieldnames)
+        sum_writer = csv.DictWriter(sum_f, fieldnames=summary_fieldnames)
+        if write_header:
+            res_writer.writeheader()
+            sum_writer.writeheader()
+
+        for idx, patient in enumerate(patients, start=1):
+            pid = patient["id"]
+            if pid in completed_ids:
+                continue
+            pname = f"{clean_one_line(patient.get('lastName'))}, {clean_one_line(patient.get('firstName'))}".strip(", ")
+            record_index = build_source_record_index(client, patient)
+
+            run_texts: dict[int, list[str]] = {}
+            p_total = 0
+            p_verified = 0
+            p_unverified = 0
+            p_not_in_record = 0
+            run_timings: list[str] = []
+
+            for run_num in range(1, args.runs + 1):
+                print(
+                    f"  [{idx:02d}/{len(patients)}] {pname} — running summary {run_num}/{args.runs}...",
+                    flush=True,
+                )
+                t0 = time.monotonic()
+                resp = call_summary_with_retry(client, pid, args.question, timeout=args.timeout)
+                elapsed = time.monotonic() - t0
+                statements = resp.get("statements") or []
+                run_texts[run_num] = []
+
+                for stmt in statements:
+                    text = clean_one_line(stmt.get("text"))
+                    verified = bool(stmt.get("verified"))
+                    sources = stmt.get("sources") or []
+                    cited_str, records_str = lookup_source_texts(sources, record_index)
+
+                    run_texts[run_num].append(text)
+                    p_total += 1
+                    if verified:
+                        p_verified += 1
+                    else:
+                        p_unverified += 1
+                    if text.lower() == NOT_IN_RECORD.lower():
+                        p_not_in_record += 1
+
+                    res_writer.writerow(
+                        {
+                            "patient_id": pid,
+                            "run_number": run_num,
+                            "statement_text": text,
+                            "cited_sources": cited_str,
+                            "verified": "true" if verified else "false",
+                            "cited_source_records": records_str,
+                            "correct (Y/N)": "",
+                            "citation_right (Y/N)": "",
+                            "invented (Y/N)": "",
+                        }
+                    )
+
+                run_timings.append(f"run{run_num}={len(statements)} stmts ({elapsed:.1f}s)")
+
+            overlap = word_overlap_jaccard(run_texts.get(1, []), run_texts.get(2, []))
+            overlaps.append(overlap)
+            total_statements_all += p_total
+            total_verified_all += p_verified
+            total_unverified_all += p_unverified
+            total_not_in_record_all += p_not_in_record
+
+            sum_writer.writerow(
+                {
+                    "patient_id": pid,
+                    "patient_name": pname,
+                    "total_statements": p_total,
+                    "run1_statements": len(run_texts.get(1, [])),
+                    "run2_statements": len(run_texts.get(2, [])),
+                    "verified_count": p_verified,
+                    "unverified_count": p_unverified,
+                    "not_in_record_count": p_not_in_record,
+                    "run1_run2_word_overlap": f"{overlap:.4f}",
+                }
+            )
+            res_f.flush()
+            sum_f.flush()
+
+            print(
+                f"  [{idx:02d}/{len(patients)}] {pname} ({patient.get('fhirId')}): "
+                f"{', '.join(run_timings)} | verified={p_verified}/{p_total} | "
+                f"not_in_record={p_not_in_record} | overlap={overlap:.4f}",
+                flush=True,
+            )
+
+    avg_overlap = sum(overlaps) / len(overlaps) if overlaps else 0.0
+    total_sec = time.monotonic() - started_all
+    print(
+        f"\nDone in {total_sec:.1f}s. Statements={total_statements_all}, "
+        f"verified={total_verified_all}, unverified={total_unverified_all}, "
+        f"not_in_record={total_not_in_record_all}, avg_run1_run2_overlap={avg_overlap:.4f}",
+        flush=True,
+    )
+    print(f"Wrote {results_path}", flush=True)
+    print(f"Wrote {summary_path}", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -62,3 +62,7 @@ frontend/coverage/
 # ===== Generated Synthetic Test Data (Synthea) =====
 testdata/
 synthea-with-dependencies.jar
+
+# ===== AI Summary Evaluation Outputs =====
+evaluation/*.csv
+evaluation/__pycache__/
