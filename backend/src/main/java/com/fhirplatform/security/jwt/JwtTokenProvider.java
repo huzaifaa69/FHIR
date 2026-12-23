@@ -30,10 +30,13 @@ public class JwtTokenProvider {
             @Value("${app.jwt.access-expiration-ms:900000}") long accessTokenExpirationMs,
             @Value("${app.jwt.refresh-expiration-ms:86400000}") long refreshTokenExpirationMs) {
 
-        // Ensure key is at least 256 bits for HS256
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalArgumentException("JWT secret must be configured and non-blank");
+        }
+        // Ensure key is at least 32 characters and 256 bits for HS256
         byte[] keyBytes = secret.getBytes(StandardCharsets.UTF_8);
-        if (keyBytes.length < 32) {
-            throw new IllegalArgumentException("JWT secret must be at least 32 bytes (256 bits)");
+        if (secret.trim().length() < 32 || keyBytes.length < 32) {
+            throw new IllegalArgumentException("JWT secret must be at least 32 characters (256 bits)");
         }
         this.signingKey = Keys.hmacShaKeyFor(keyBytes);
         this.accessTokenExpirationMs = accessTokenExpirationMs;

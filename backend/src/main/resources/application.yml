@@ -21,7 +21,7 @@ spring:
   datasource:
     url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:fhirplatform}
     username: ${DB_USERNAME:fhirplatform}
-    password: ${DB_PASSWORD:fhirplatform_dev}
+    password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
     hikari:
       maximum-pool-size: ${DB_POOL_SIZE:10}
@@ -97,7 +97,7 @@ springdoc:
 # ---------- Custom Application Properties ----------
 app:
   jwt:
-    secret: ${JWT_SECRET:this-is-a-default-jwt-secret-key-that-must-be-changed-in-production}
+    secret: ${JWT_SECRET}
     access-expiration-ms: 900000     # 15 minutes
     refresh-expiration-ms: 86400000  # 24 hours
   security:

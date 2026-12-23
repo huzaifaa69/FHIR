@@ -2,6 +2,7 @@ package com.fhirplatform.security;
 
 import com.fhirplatform.common.exception.BadRequestException;
 import com.fhirplatform.common.exception.ConflictException;
+import com.fhirplatform.common.exception.ResourceNotFoundException;
 import com.fhirplatform.common.exception.UnauthorizedException;
 import com.fhirplatform.security.dto.*;
 import com.fhirplatform.security.jwt.JwtTokenProvider;
@@ -14,6 +15,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -23,7 +26,7 @@ import java.util.stream.Collectors;
 public class AuthService {
 
     private static final Logger log = LoggerFactory.getLogger(AuthService.class);
-    private static final String DEFAULT_ROLE = "STAFF";
+    private static final String DEFAULT_ROLE = "USER";
 
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
@@ -127,6 +130,26 @@ public class AuthService {
     public UserDto getCurrentUser(String email) {
         User user = userRepository.findByEmailWithRolesAndPermissions(email)
                 .orElseThrow(() -> new UnauthorizedException("User not found"));
+        return UserDto.fromEntity(user);
+    }
+
+    @Transactional
+    public UserDto updateUserRole(UUID userId, String roleName) {
+        if (roleName == null || roleName.isBlank()) {
+            throw new BadRequestException("Role is required");
+        }
+        String normalized = roleName.trim().toUpperCase(Locale.ROOT);
+        Role targetRole = roleRepository.findByName(normalized)
+                .orElseThrow(() -> new BadRequestException("Invalid role: " + normalized));
+
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+
+        user.replaceRole(targetRole);
+        user.setUpdatedAt(Instant.now());
+        user = userRepository.save(user);
+
+        log.info("Updated role for user {} to {}", user.getId(), targetRole.getName());
         return UserDto.fromEntity(user);
     }
 

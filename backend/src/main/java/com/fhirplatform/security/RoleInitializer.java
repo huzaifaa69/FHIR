@@ -18,7 +18,7 @@ public class RoleInitializer implements CommandLineRunner {
 
     @Override
     public void run(String... args) {
-        String[] defaultRoles = {"USER", "STAFF", "ADMIN"};
+        String[] defaultRoles = {"USER", "STAFF", "PROVIDER", "ADMIN"};
         for (String roleName : defaultRoles) {
             if (roleRepository.findByName(roleName).isEmpty()) {
                 Role role = new Role(roleName, "System initialized role");

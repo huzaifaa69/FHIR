@@ -43,7 +43,9 @@ class SecurityIntegrationTest {
 
     @BeforeEach
     void setup() {
-        // We know V3 migration is disabled in tests, so let's use the register endpoint to create a user for tests
+        if (roleRepository.findByName("USER").isEmpty()) {
+            roleRepository.save(new Role("USER", "Default unprivileged user"));
+        }
         if (roleRepository.findByName("STAFF").isEmpty()) {
             roleRepository.save(new Role("STAFF", "Support staff"));
         }
@@ -60,14 +62,15 @@ class SecurityIntegrationTest {
         String email = "testuser_" + UUID.randomUUID() + "@example.com";
         String password = "SecurePassword123!";
 
-        // 1. Register
+        // 1. Register — newly self-registered users must receive USER role (no clinical access)
         RegisterRequest registerReq = new RegisterRequest(email, password, "Test", "User");
         mockMvc.perform(post("/api/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(registerReq)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.accessToken").isNotEmpty())
-                .andExpect(jsonPath("$.user.email").value(email));
+                .andExpect(jsonPath("$.user.email").value(email))
+                .andExpect(jsonPath("$.user.roles[0]").value("USER"));
 
         // 2. Login
         LoginRequest loginReq = new LoginRequest(email, password);
@@ -85,6 +88,11 @@ class SecurityIntegrationTest {
                         .header("Authorization", "Bearer " + accessToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value(email));
+
+        // 4. Verify newly registered USER has no clinical access
+        mockMvc.perform(get("/api/patients")
+                        .header("Authorization", "Bearer " + accessToken))
+                .andExpect(status().isForbidden());
     }
 
     @Test

@@ -90,6 +90,10 @@ public class User {
     public void setLockedUntil(Instant until) { this.lockedUntil = until; }
     public void setUpdatedAt(Instant at) { this.updatedAt = at; }
     public void addRole(Role role) { this.roles.add(role); }
+    public void replaceRole(Role role) {
+        this.roles.clear();
+        this.roles.add(role);
+    }
 
     /**
      * @return true if the account is currently locked and the lock has not expired.

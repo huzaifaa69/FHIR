@@ -1,9 +1,12 @@
 package com.fhirplatform.security;
 
 import com.fhirplatform.security.dto.PatientAssignmentResponse;
+import com.fhirplatform.security.dto.UpdateUserRoleRequest;
+import com.fhirplatform.security.dto.UserDto;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -19,9 +22,12 @@ import java.util.UUID;
 public class AdminUserController {
 
     private final PatientAuthorizationService patientAuthorizationService;
+    private final AuthService authService;
 
-    public AdminUserController(PatientAuthorizationService patientAuthorizationService) {
+    public AdminUserController(PatientAuthorizationService patientAuthorizationService,
+                               AuthService authService) {
         this.patientAuthorizationService = patientAuthorizationService;
+        this.authService = authService;
     }
 
     @PostMapping("/{userId}/patients/{patientId}")
@@ -41,5 +47,13 @@ public class AdminUserController {
             @PathVariable UUID patientId) {
         patientAuthorizationService.unassignPatient(userId, patientId);
         return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping("/{userId}/role")
+    @Operation(summary = "Update a user's role", description = "Changes a user's assigned application role (USER, STAFF, PROVIDER, ADMIN).")
+    public ResponseEntity<UserDto> updateUserRole(
+            @PathVariable UUID userId,
+            @Valid @RequestBody UpdateUserRoleRequest request) {
+        return ResponseEntity.ok(authService.updateUserRole(userId, request.role()));
     }
 }

@@ -1,0 +1,17 @@
+# ============================================================
+# Production profile — strict secret & database requirements
+# ============================================================
+
+spring:
+  h2:
+    console:
+      enabled: false
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+
+app:
+  jwt:
+    secret: ${JWT_SECRET}

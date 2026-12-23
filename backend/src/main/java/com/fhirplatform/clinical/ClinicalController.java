@@ -31,7 +31,7 @@ public class ClinicalController {
     }
 
     @GetMapping("/encounters")
-    @PreAuthorize("hasRole('STAFF') or hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('STAFF', 'PROVIDER', 'ADMIN')")
     @Operation(summary = "Get encounters", description = "List all encounters for a patient.")
     public ResponseEntity<List<Encounter>> getEncounters(@PathVariable UUID patientId, Authentication authentication) {
         authorizationService.checkAccess(authentication.getName(), patientId);
@@ -39,7 +39,7 @@ public class ClinicalController {
     }
 
     @GetMapping("/observations")
-    @PreAuthorize("hasRole('STAFF') or hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('STAFF', 'PROVIDER', 'ADMIN')")
     @Operation(summary = "Get observations", description = "List all observations (vitals/labs) for a patient.")
     public ResponseEntity<List<Observation>> getObservations(@PathVariable UUID patientId, Authentication authentication) {
         authorizationService.checkAccess(authentication.getName(), patientId);
@@ -47,7 +47,7 @@ public class ClinicalController {
     }
 
     @GetMapping("/appointments")
-    @PreAuthorize("hasRole('STAFF') or hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('STAFF', 'PROVIDER', 'ADMIN')")
     @Operation(summary = "Get appointments", description = "List all appointments for a patient.")
     public ResponseEntity<List<Appointment>> getAppointments(@PathVariable UUID patientId, Authentication authentication) {
         authorizationService.checkAccess(authentication.getName(), patientId);
@@ -55,7 +55,7 @@ public class ClinicalController {
     }
 
     @GetMapping("/medications")
-    @PreAuthorize("hasRole('STAFF') or hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('STAFF', 'PROVIDER', 'ADMIN')")
     @Operation(summary = "Get medications", description = "List all medication requests for a patient.")
     public ResponseEntity<List<Medication>> getMedications(@PathVariable UUID patientId, Authentication authentication) {
         authorizationService.checkAccess(authentication.getName(), patientId);
@@ -63,7 +63,7 @@ public class ClinicalController {
     }
 
     @PostMapping("/sync")
-    @PreAuthorize("hasRole('STAFF') or hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('STAFF', 'PROVIDER', 'ADMIN')")
     @Operation(summary = "Force sync clinical data", description = "Fetches the latest clinical data from FHIR and updates local cache.")
     public ResponseEntity<Void> syncClinicalData(@PathVariable UUID patientId, Authentication authentication) {
         authorizationService.checkAccess(authentication.getName(), patientId);

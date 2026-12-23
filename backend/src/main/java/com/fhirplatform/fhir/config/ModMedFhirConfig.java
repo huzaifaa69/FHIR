@@ -16,21 +16,20 @@ public class ModMedFhirConfig {
     @Value("${fhir.modmed.base-url:https://api.modmed.com/fhir/r4}")
     private String baseUrl;
 
-    @Value("${fhir.modmed.token:mock-token}")
+    @Value("${fhir.modmed.token}")
     private String bearerToken;
 
     @Bean
     public IGenericClient modMedFhirClient(FhirContext fhirContext) {
-        // Disable server validation for the demo
-        fhirContext.getRestfulClientFactory().setServerValidationMode(ServerValidationModeEnum.NEVER);
-        
-        IGenericClient client = fhirContext.newRestfulGenericClient(baseUrl);
-        
-        // Add bearer token auth
-        if (bearerToken != null && !bearerToken.isBlank()) {
-            client.registerInterceptor(new BearerTokenAuthInterceptor(bearerToken));
+        if (bearerToken == null || bearerToken.isBlank()) {
+            throw new IllegalStateException("fhir.modmed.token must be configured when fhir.provider=modmed");
         }
-        
+
+        fhirContext.getRestfulClientFactory().setServerValidationMode(ServerValidationModeEnum.NEVER);
+
+        IGenericClient client = fhirContext.newRestfulGenericClient(baseUrl);
+        client.registerInterceptor(new BearerTokenAuthInterceptor(bearerToken));
+
         return client;
     }
 }

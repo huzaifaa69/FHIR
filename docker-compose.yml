@@ -7,7 +7,7 @@ services:
     environment:
       POSTGRES_DB: ${DB_NAME:-fhirplatform}
       POSTGRES_USER: ${DB_USERNAME:-fhirplatform}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-fhirplatform_dev}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -30,8 +30,8 @@ services:
       - DB_PORT=5432
       - DB_NAME=${DB_NAME:-fhirplatform}
       - DB_USERNAME=${DB_USERNAME:-fhirplatform}
-      - DB_PASSWORD=${DB_PASSWORD:-fhirplatform_dev}
-      - JWT_SECRET=${JWT_SECRET:-this-is-a-default-jwt-secret-key-that-must-be-changed-in-production}
+      - DB_PASSWORD=${DB_PASSWORD:?DB_PASSWORD must be set}
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set}
       - FHIR_PROVIDER=${FHIR_PROVIDER:-mock}
       - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       - OLLAMA_MODEL=${OLLAMA_MODEL:-llama3.1:8b}

@@ -27,7 +27,7 @@ public class PatientController {
     }
 
     @GetMapping
-    @PreAuthorize("hasRole('STAFF') or hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('STAFF', 'PROVIDER', 'ADMIN')")
     @Operation(summary = "List accessible patients", description = "Returns a paginated list of patients accessible to the authenticated user.")
     public ResponseEntity<PagedResponse<Patient>> getAllPatients(Pageable pageable, Authentication authentication) {
         Page<Patient> patients = patientService.getAllPatients(authentication.getName(), pageable);
@@ -35,7 +35,7 @@ public class PatientController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasRole('STAFF') or hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('STAFF', 'PROVIDER', 'ADMIN')")
     @Operation(summary = "Get a patient by local ID", description = "Returns a single patient by their local UUID if authorized.")
     public ResponseEntity<Patient> getPatient(@PathVariable UUID id, Authentication authentication) {
         return patientService.getPatientById(authentication.getName(), id)
@@ -44,7 +44,7 @@ public class PatientController {
     }
 
     @GetMapping("/fhir/{fhirId}")
-    @PreAuthorize("hasRole('STAFF') or hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('STAFF', 'PROVIDER', 'ADMIN')")
     @Operation(summary = "Get a patient by FHIR ID", description = "Returns a single patient by their upstream FHIR ID if authorized.")
     public ResponseEntity<Patient> getPatientByFhirId(@PathVariable String fhirId, Authentication authentication) {
         return patientService.getPatientByFhirId(authentication.getName(), fhirId)
@@ -53,7 +53,7 @@ public class PatientController {
     }
 
     @PostMapping("/fhir/{fhirId}/sync")
-    @PreAuthorize("hasRole('STAFF') or hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('STAFF', 'PROVIDER', 'ADMIN')")
     @Operation(summary = "Force sync a patient from FHIR", description = "Fetches the latest patient data from the FHIR provider and updates the local cache.")
     public ResponseEntity<Patient> syncPatient(@PathVariable String fhirId, Authentication authentication) {
         Patient syncedPatient = patientService.forceSync(authentication.getName(), fhirId);
@@ -61,7 +61,7 @@ public class PatientController {
     }
 
     @PostMapping("/sync")
-    @PreAuthorize("hasRole('STAFF') or hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('STAFF', 'PROVIDER', 'ADMIN')")
     @Operation(summary = "Force bulk sync of master patient index", description = "Fetches the latest patient data from the FHIR provider and updates the local cache for all patients.")
     public ResponseEntity<Map<String, Integer>> syncAllPatients(Authentication authentication) {
         int syncedCount = patientService.forceSyncAll(authentication.getName());

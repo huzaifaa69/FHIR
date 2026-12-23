@@ -51,6 +51,8 @@ class PatientAccessControlIntegrationTest {
     private User adminUser;
     private User assignedStaff;
     private User unassignedStaff;
+    private User assignedProvider;
+    private User unassignedProvider;
     private User basicUser;
     private Patient patient1;
     private Patient patient2;
@@ -62,17 +64,21 @@ class PatientAccessControlIntegrationTest {
 
         Role adminRole = ensureRole("ADMIN");
         Role staffRole = ensureRole("STAFF");
+        Role providerRole = ensureRole("PROVIDER");
         Role userRole = ensureRole("USER");
 
         adminUser = ensureUser("acl-admin@test.com", adminRole);
         assignedStaff = ensureUser("acl-assigned-staff@test.com", staffRole);
         unassignedStaff = ensureUser("acl-unassigned-staff@test.com", staffRole);
+        assignedProvider = ensureUser("acl-assigned-provider@test.com", providerRole);
+        unassignedProvider = ensureUser("acl-unassigned-provider@test.com", providerRole);
         basicUser = ensureUser("acl-basic-user@test.com", userRole);
 
         patient1 = patientRepository.save(new Patient("mock-patient-1", "John", "Smith", LocalDate.of(1970, 1, 1), "male"));
         patient2 = patientRepository.save(new Patient("mock-patient-2", "Jane", "Doe", LocalDate.of(1985, 5, 15), "female"));
 
         assignmentRepository.save(new UserPatientAssignment(assignedStaff, patient1));
+        assignmentRepository.save(new UserPatientAssignment(assignedProvider, patient1));
 
         when(llmProvider.isAvailable()).thenReturn(true);
         when(llmProvider.generateText(anyString())).thenReturn("Grounded summary.");
@@ -232,6 +238,74 @@ class PatientAccessControlIntegrationTest {
         mockMvc.perform(post("/api/admin/users/" + unassignedStaff.getId() + "/patients/" + patient1.getId()))
                 .andExpect(status().isForbidden());
         mockMvc.perform(delete("/api/admin/users/" + assignedStaff.getId() + "/patients/" + patient1.getId()))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(username = "acl-assigned-provider@test.com", roles = "PROVIDER")
+    void assignedProviderCanAccessAssignedPatientAndNotUnassignedPatient() throws Exception {
+        mockMvc.perform(get("/api/patients"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].fhirId").value("mock-patient-1"));
+
+        mockMvc.perform(get("/api/patients/" + patient1.getId()))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/patients/" + patient1.getId() + "/clinical/sync"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/encounters"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/observations"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/appointments"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/medications"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk());
+
+        // Unassigned patient2 must still be 403
+        mockMvc.perform(get("/api/patients/" + patient2.getId()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/patients/" + patient2.getId() + "/clinical/encounters"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(username = "acl-unassigned-provider@test.com", roles = "PROVIDER")
+    void unassignedProviderGets403AndEmptyList() throws Exception {
+        mockMvc.perform(get("/api/patients"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(0));
+        mockMvc.perform(get("/api/patients/" + patient1.getId()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/observations"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @WithMockUser(username = "acl-admin@test.com", roles = "ADMIN")
+    void adminCanChangeUserRole() throws Exception {
+        mockMvc.perform(put("/api/admin/users/" + basicUser.getId() + "/role")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"PROVIDER\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.roles[0]").value("PROVIDER"));
+
+        mockMvc.perform(put("/api/admin/users/" + basicUser.getId() + "/role")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"SUPERUSER\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @WithMockUser(username = "acl-assigned-provider@test.com", roles = "PROVIDER")
+    void nonAdminCannotChangeUserRole() throws Exception {
+        mockMvc.perform(put("/api/admin/users/" + basicUser.getId() + "/role")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"ADMIN\"}"))
                 .andExpect(status().isForbidden());
     }
 
