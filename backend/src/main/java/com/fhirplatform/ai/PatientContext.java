@@ -6,5 +6,9 @@ public record PatientContext(
         String promptText,
         List<SourceReference> sourceReferences
 ) {
-    public record SourceReference(String resourceType, String resourceId) {}
+    public record SourceReference(String resourceType, String resourceId, String date) {
+        public SourceReference(String resourceType, String resourceId) {
+            this(resourceType, resourceId, null);
+        }
+    }
 }

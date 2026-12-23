@@ -1,11 +1,14 @@
 package com.fhirplatform.ai;
 
+import com.fhirplatform.ai.dto.AiSummaryFeedbackRequest;
+import com.fhirplatform.ai.dto.AiSummaryFeedbackResponse;
 import com.fhirplatform.ai.dto.AiSummaryRequest;
 import com.fhirplatform.ai.dto.AiSummaryResponse;
 import com.fhirplatform.common.exception.ResourceNotFoundException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -46,7 +49,11 @@ public class PatientAiController {
 
         try {
             AiSummaryResponse response = patientAiService.generatePatientSummary(id, username, request);
-            aiAuditService.logAiAction(username, id, "GENERATE_SUMMARY", model, true, null, response.getSources());
+            AiAuditLog auditLog = aiAuditService.logAiAction(
+                    username, id, "GENERATE_SUMMARY", model, true, null, response.getSources());
+            if (auditLog != null) {
+                response.setAuditLogId(auditLog.getId());
+            }
             return ResponseEntity.ok(response);
         } catch (AccessDeniedException e) {
             aiAuditService.logAiAction(username, id, "GENERATE_SUMMARY", model, false, "Access Denied", null);
@@ -68,6 +75,18 @@ public class PatientAiController {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(new ApiError("An unexpected error occurred while generating AI summary."));
         }
+    }
+
+    @PostMapping("/{id}/ai/summary/feedback")
+    @PreAuthorize("hasAnyRole('STAFF', 'PROVIDER', 'ADMIN')")
+    @Operation(summary = "Submit AI Summary Accuracy Feedback", description = "Records whether a clinician marked a generated summary as accurate or inaccurate for pilot evaluation.")
+    public ResponseEntity<AiSummaryFeedbackResponse> submitFeedback(
+            @PathVariable UUID id,
+            @Valid @RequestBody AiSummaryFeedbackRequest request,
+            Authentication authentication) {
+        String username = authentication != null ? authentication.getName() : "system";
+        AiSummaryFeedbackResponse saved = patientAiService.recordFeedback(id, username, request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(saved);
     }
 
     record ApiError(String message) {}

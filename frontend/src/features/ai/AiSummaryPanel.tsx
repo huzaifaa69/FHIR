@@ -1,11 +1,18 @@
 import React, { useState } from 'react';
-import { Box, Button, TextField, Typography, CircularProgress, Alert, Paper, Chip } from '@mui/material';
-import { Bot, FileText, CheckCircle2 } from 'lucide-react';
+import { Box, Button, TextField, Typography, CircularProgress, Alert, Paper, Chip, Divider } from '@mui/material';
+import { Bot, FileText, ThumbsUp, ThumbsDown, AlertTriangle } from 'lucide-react';
 import api from '../../api/axios';
-import type { AiSummaryResponse, AiSummaryRequest } from '../../types';
+import type { AiSummaryResponse, AiSummaryRequest, AiSourceReference } from '../../types';
 
 interface AiSummaryPanelProps {
   patientId: string;
+}
+
+const DEFAULT_DISCLAIMER = 'AI-generated summary. Verify against the source records.';
+
+function formatSourceLabel(source: AiSourceReference): string {
+  const base = `${source.resourceType}/${source.resourceId}`;
+  return source.date ? `${base} (${source.date})` : base;
 }
 
 const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
@@ -13,17 +20,22 @@ const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
   const [summaryData, setSummaryData] = useState<AiSummaryResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [feedbackSubmitting, setFeedbackSubmitting] = useState(false);
+  const [feedbackStatus, setFeedbackStatus] = useState<'accurate' | 'inaccurate' | null>(null);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
 
   const handleGenerate = async () => {
     setLoading(true);
     setError(null);
+    setFeedbackStatus(null);
+    setFeedbackError(null);
     try {
       const requestPayload: AiSummaryRequest = { question: question.trim() || undefined };
       const response = await api.post<AiSummaryResponse>(`/api/patients/${patientId}/ai/summary`, requestPayload);
       setSummaryData(response.data);
     } catch (err: any) {
       if (err.response?.status === 503) {
-        setError("AI service is currently unavailable.");
+        setError('AI service is currently unavailable.');
       } else {
         setError(err.response?.data?.message || 'An unexpected error occurred while generating AI summary.');
       }
@@ -32,17 +44,39 @@ const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
     }
   };
 
+  const handleFeedback = async (accurate: boolean) => {
+    if (!summaryData) return;
+    setFeedbackSubmitting(true);
+    setFeedbackError(null);
+    try {
+      await api.post(`/api/patients/${patientId}/ai/summary/feedback`, {
+        auditLogId: summaryData.auditLogId ?? null,
+        accurate,
+      });
+      setFeedbackStatus(accurate ? 'accurate' : 'inaccurate');
+    } catch (err: any) {
+      setFeedbackError(err.response?.data?.message || 'Failed to save feedback. Please try again.');
+    } finally {
+      setFeedbackSubmitting(false);
+    }
+  };
+
+  const hasStatements = Boolean(summaryData?.statements && summaryData.statements.length > 0);
+
   return (
     <Box sx={{ mt: 2 }}>
-      <Typography variant="h6" sx={{ display: 'flex', alignItems: 'center', mb: 2, fontWeight: 600 }}>
+      <Typography variant="h6" sx={{ display: 'flex', alignItems: 'center', mb: 1.5, fontWeight: 600 }}>
         <Bot size={20} style={{ marginRight: 8, color: '#005ea2' }} />
         AI Patient Summary
       </Typography>
 
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-        Generate an AI-assisted summary of the patient's available clinical records. 
-        <strong> Not for diagnostic use.</strong>
-      </Typography>
+      <Alert
+        severity="warning"
+        icon={<AlertTriangle size={18} />}
+        sx={{ mb: 2.5 }}
+      >
+        <strong>{summaryData?.disclaimer || DEFAULT_DISCLAIMER}</strong> Summarizes existing records only — does not diagnose or suggest treatment.
+      </Alert>
 
       <Box sx={{ display: 'flex', gap: 2, mb: 3 }}>
         <TextField
@@ -53,9 +87,9 @@ const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
           onChange={(e) => setQuestion(e.target.value)}
           disabled={loading}
         />
-        <Button 
-          variant="contained" 
-          onClick={handleGenerate} 
+        <Button
+          variant="contained"
+          onClick={handleGenerate}
           disabled={loading}
           sx={{ minWidth: 160 }}
         >
@@ -71,40 +105,109 @@ const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
 
       {summaryData && (
         <Paper elevation={0} sx={{ p: 3, border: '1px solid', borderColor: 'grey.300', borderRadius: 2, bgcolor: '#f8fafc' }}>
-          <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
-            <CheckCircle2 size={16} color="green" style={{ marginRight: 6 }} />
-            <Typography variant="body2" sx={{ fontWeight: 600, color: 'success.main' }}>
-              AI-generated summary based on available patient records.
+          {hasStatements ? (
+            <Box component="ul" sx={{ pl: 2.5, mt: 0, mb: 3 }}>
+              {summaryData.statements!.map((stmt, idx) => (
+                <Box component="li" key={idx} sx={{ mb: 1.5 }}>
+                  <Typography
+                    variant="body1"
+                    sx={{
+                      lineHeight: 1.6,
+                      fontStyle: stmt.text === 'Not in the record' ? 'italic' : 'normal',
+                      color: stmt.text === 'Not in the record' ? 'text.secondary' : 'text.primary',
+                    }}
+                  >
+                    {stmt.text}
+                  </Typography>
+                  {stmt.sources && stmt.sources.length > 0 && (
+                    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 0.5 }}>
+                      {stmt.sources.map((src, sIdx) => (
+                        <Chip
+                          key={sIdx}
+                          label={formatSourceLabel(src)}
+                          size="small"
+                          color="primary"
+                          variant="outlined"
+                          sx={{ bgcolor: 'white', fontFamily: 'monospace', fontSize: '0.72rem' }}
+                        />
+                      ))}
+                    </Box>
+                  )}
+                </Box>
+              ))}
+            </Box>
+          ) : (
+            <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', mb: 3, lineHeight: 1.6 }}>
+              {summaryData.summary}
             </Typography>
-          </Box>
-          
-          <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', mb: 3, lineHeight: 1.6 }}>
-            {summaryData.summary}
-          </Typography>
+          )}
 
           {summaryData.sources && summaryData.sources.length > 0 && (
-            <Box sx={{ mt: 3, pt: 2, borderTop: '1px solid', borderColor: 'grey.200' }}>
+            <Box sx={{ mt: 2, pt: 2, borderTop: '1px solid', borderColor: 'grey.200' }}>
               <Typography variant="subtitle2" sx={{ mb: 1, display: 'flex', alignItems: 'center' }}>
                 <FileText size={14} style={{ marginRight: 4 }} />
-                Authoritative Sources Used:
+                Authoritative Sources Provided:
               </Typography>
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
                 {summaryData.sources.map((source, idx) => (
-                  <Chip 
-                    key={idx} 
-                    label={`${source.resourceType}: ${source.resourceId}`} 
-                    size="small" 
-                    variant="outlined" 
-                    sx={{ bgcolor: 'white' }}
+                  <Chip
+                    key={idx}
+                    label={formatSourceLabel(source)}
+                    size="small"
+                    variant="outlined"
+                    sx={{ bgcolor: 'white', fontFamily: 'monospace', fontSize: '0.75rem' }}
                   />
                 ))}
               </Box>
             </Box>
           )}
 
+          <Divider sx={{ my: 2 }} />
+
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1.5 }}>
+            <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
+              Clinician verification:
+            </Typography>
+            <Box sx={{ display: 'flex', gap: 1 }}>
+              <Button
+                size="small"
+                variant={feedbackStatus === 'accurate' ? 'contained' : 'outlined'}
+                color="success"
+                startIcon={<ThumbsUp size={15} />}
+                onClick={() => handleFeedback(true)}
+                disabled={feedbackSubmitting}
+              >
+                Mark Accurate
+              </Button>
+              <Button
+                size="small"
+                variant={feedbackStatus === 'inaccurate' ? 'contained' : 'outlined'}
+                color="error"
+                startIcon={<ThumbsDown size={15} />}
+                onClick={() => handleFeedback(false)}
+                disabled={feedbackSubmitting}
+              >
+                Mark Inaccurate
+              </Button>
+            </Box>
+          </Box>
+
+          {feedbackStatus && (
+            <Alert severity={feedbackStatus === 'accurate' ? 'success' : 'info'} sx={{ mt: 1.5 }}>
+              Feedback saved: marked as {feedbackStatus}.
+            </Alert>
+          )}
+          {feedbackError && (
+            <Alert severity="error" sx={{ mt: 1.5 }}>
+              {feedbackError}
+            </Alert>
+          )}
+
           <Box sx={{ mt: 2, display: 'flex', justifyContent: 'space-between', color: 'text.secondary', fontSize: '0.75rem' }}>
             <Typography variant="caption">Model: {summaryData.generatedBy}</Typography>
-            <Typography variant="caption">Generated at: {new Date(summaryData.generatedAt).toLocaleString()}</Typography>
+            <Typography variant="caption">
+              {summaryData.generatedAt ? `Generated at: ${new Date(summaryData.generatedAt).toLocaleString()}` : ''}
+            </Typography>
           </Box>
         </Paper>
       )}

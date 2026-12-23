@@ -1,0 +1,152 @@
+package com.fhirplatform.ai;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fhirplatform.patient.Patient;
+import com.fhirplatform.patient.PatientRepository;
+import com.fhirplatform.security.*;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+@Transactional
+class AiSummaryFeedbackIntegrationTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Autowired
+    private PatientRepository patientRepository;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private RoleRepository roleRepository;
+
+    @Autowired
+    private UserPatientAssignmentRepository assignmentRepository;
+
+    @Autowired
+    private AiAuditLogRepository auditLogRepository;
+
+    @Autowired
+    private AiSummaryFeedbackRepository feedbackRepository;
+
+    @MockBean
+    private LlmProvider llmProvider;
+
+    private Patient patient1;
+    private Patient patient2;
+
+    @BeforeEach
+    void setUp() {
+        feedbackRepository.deleteAllInBatch();
+        auditLogRepository.deleteAllInBatch();
+        assignmentRepository.deleteAllInBatch();
+        patientRepository.deleteAllInBatch();
+
+        Role providerRole = roleRepository.findByName("PROVIDER")
+                .orElseGet(() -> roleRepository.save(new Role("PROVIDER", "Provider")));
+        Role staffRole = roleRepository.findByName("STAFF")
+                .orElseGet(() -> roleRepository.save(new Role("STAFF", "Staff")));
+
+        User provider = userRepository.findByEmail("ai-provider@test.com").orElseGet(() -> {
+            User u = new User("ai-provider@test.com", "hash", "Dr", "Provider");
+            u.addRole(providerRole);
+            return userRepository.save(u);
+        });
+        userRepository.findByEmail("ai-unassigned@test.com").orElseGet(() -> {
+            User u = new User("ai-unassigned@test.com", "hash", "Unassigned", "Staff");
+            u.addRole(staffRole);
+            return userRepository.save(u);
+        });
+
+        patient1 = patientRepository.save(new Patient("mock-patient-1", "John", "Smith", LocalDate.of(1970, 1, 1), "male"));
+        patient2 = patientRepository.save(new Patient("mock-patient-2", "Jane", "Doe", LocalDate.of(1985, 5, 15), "female"));
+        assignmentRepository.save(new UserPatientAssignment(provider, patient1));
+
+        when(llmProvider.isAvailable()).thenReturn(true);
+        when(llmProvider.generateText(anyString()))
+                .thenReturn("- Patient demographics on file [Patient/mock-patient-1 | DOB: 1970-01-01].\n- Allergies: cannot find any record.");
+    }
+
+    @Test
+    @WithMockUser(username = "ai-provider@test.com", roles = "PROVIDER")
+    void generatesCitedStatementsLogsNoPhiAndSavesClinicianFeedback() throws Exception {
+        String body = mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.auditLogId").isNotEmpty())
+                .andExpect(jsonPath("$.disclaimer").value("AI-generated summary. Verify against the source records."))
+                .andExpect(jsonPath("$.statements.length()").value(2))
+                .andExpect(jsonPath("$.statements[0].text").value("Patient demographics on file."))
+                .andExpect(jsonPath("$.statements[0].sources[0].resourceType").value("Patient"))
+                .andExpect(jsonPath("$.statements[0].sources[0].resourceId").value("mock-patient-1"))
+                .andExpect(jsonPath("$.statements[0].sources[0].date").value("1970-01-01"))
+                .andExpect(jsonPath("$.statements[1].text").value("Not in the record"))
+                .andReturn().getResponse().getContentAsString();
+
+        JsonNode json = objectMapper.readTree(body);
+        UUID auditLogId = UUID.fromString(json.get("auditLogId").asText());
+
+        // Verify audit log persisted without any patient name or summary text
+        AiAuditLog savedAudit = auditLogRepository.findById(auditLogId).orElseThrow();
+        assertThat(savedAudit.getSourceReferences()).isEqualTo("Patient/mock-patient-1");
+        assertThat(savedAudit.getSourceReferences()).doesNotContain("John");
+        assertThat(savedAudit.getSourceReferences()).doesNotContain("Smith");
+
+        // Submit clinician accuracy feedback (accurate = true)
+        mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary/feedback")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"auditLogId\":\"" + auditLogId + "\",\"accurate\":true}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.auditLogId").value(auditLogId.toString()))
+                .andExpect(jsonPath("$.accurate").value(true));
+
+        // Submit clinician inaccuracy feedback (accurate = false)
+        mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary/feedback")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"auditLogId\":\"" + auditLogId + "\",\"accurate\":false}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.accurate").value(false));
+
+        List<AiSummaryFeedback> savedFeedback = feedbackRepository.findByPatientIdOrderByCreatedAtDesc(patient1.getId());
+        assertThat(savedFeedback).hasSize(2);
+    }
+
+    @Test
+    @WithMockUser(username = "ai-unassigned@test.com", roles = "STAFF")
+    void unassignedStaffCannotSubmitFeedback() throws Exception {
+        mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary/feedback")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"accurate\":true}"))
+                .andExpect(status().isForbidden());
+    }
+}

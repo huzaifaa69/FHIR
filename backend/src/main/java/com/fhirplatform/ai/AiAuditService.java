@@ -1,12 +1,15 @@
 package com.fhirplatform.ai;
 
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+/**
+ * Persists metadata-only audit logs for AI operations.
+ * Never logs prompts, clinical record text, or summary content (PHI).
+ */
 @Service
 public class AiAuditService {
 
@@ -16,8 +19,13 @@ public class AiAuditService {
         this.auditLogRepository = auditLogRepository;
     }
 
-    @Async
-    public void logAiAction(String userEmail, UUID patientId, String action, String model, boolean success, String errorMessage, List<PatientContext.SourceReference> sources) {
+    public AiAuditLog logAiAction(String userEmail,
+                                  UUID patientId,
+                                  String action,
+                                  String model,
+                                  boolean success,
+                                  String errorMessage,
+                                  List<PatientContext.SourceReference> sources) {
         String sourceStr = "";
         if (sources != null && !sources.isEmpty()) {
             sourceStr = sources.stream()
@@ -25,12 +33,11 @@ public class AiAuditService {
                     .collect(Collectors.joining(","));
         }
 
-        // Ensure we don't exceed column length if there are too many sources
         if (sourceStr.length() > 1950) {
             sourceStr = sourceStr.substring(0, 1950) + "...(truncated)";
         }
 
-        AiAuditLog log = new AiAuditLog(
+        AiAuditLog logEntry = new AiAuditLog(
                 userEmail != null ? userEmail : "system",
                 patientId,
                 action,
@@ -39,6 +46,6 @@ public class AiAuditService {
                 errorMessage,
                 sourceStr
         );
-        auditLogRepository.save(log);
+        return auditLogRepository.save(logEntry);
     }
 }

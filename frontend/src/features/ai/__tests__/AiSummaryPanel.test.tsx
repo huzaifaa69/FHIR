@@ -12,43 +12,77 @@ describe('AiSummaryPanel', () => {
     vi.clearAllMocks();
   });
 
-  it('renders initial state correctly', () => {
+  it('renders initial state with mandatory clinical disclaimer', () => {
     render(<AiSummaryPanel patientId={mockPatientId} />);
     expect(screen.getByText('AI Patient Summary')).toBeInTheDocument();
+    expect(screen.getByText(/AI-generated summary\. Verify against the source records\./i)).toBeInTheDocument();
   });
 
   it('displays loading state during generation', async () => {
     (api.post as any).mockImplementation(() => new Promise((resolve) => setTimeout(resolve, 100)));
-    
+
     render(<AiSummaryPanel patientId={mockPatientId} />);
     const generateBtn = screen.getByRole('button', { name: /Generate Summary/i });
     fireEvent.click(generateBtn);
-    
+
     expect(screen.getByRole('progressbar')).toBeInTheDocument();
     expect(generateBtn).toBeDisabled();
   });
 
-  it('displays successful summary', async () => {
-    const mockResponse = { data: { summary: 'Patient is doing well.', sources: [] } };
-    (api.post as any).mockResolvedValue(mockResponse);
-    
+  it('displays parsed statements with cited sources and submits accuracy feedback', async () => {
+    const mockResponse = {
+      data: {
+        auditLogId: 'audit-123',
+        patientId: mockPatientId,
+        summary: '- Blood pressure was 120 mmHg [Observation/mock-obs-1].',
+        statements: [
+          {
+            text: 'Blood pressure was 120 mmHg.',
+            sources: [{ resourceType: 'Observation', resourceId: 'mock-obs-1', date: '2024-05-01' }],
+          },
+          {
+            text: 'Not in the record',
+            sources: [],
+          },
+        ],
+        sources: [{ resourceType: 'Observation', resourceId: 'mock-obs-1', date: '2024-05-01' }],
+        generatedBy: 'Ollama (llama3.1:8b)',
+        grounded: true,
+        disclaimer: 'AI-generated summary. Verify against the source records.',
+        generatedAt: '2024-05-02T10:00:00Z',
+      },
+    };
+    (api.post as any).mockResolvedValueOnce(mockResponse);
+    (api.post as any).mockResolvedValueOnce({ data: { id: 'fb-1', accurate: true } });
+
     render(<AiSummaryPanel patientId={mockPatientId} />);
-    const generateBtn = screen.getByRole('button', { name: /Generate Summary/i });
-    fireEvent.click(generateBtn);
-    
+    fireEvent.click(screen.getByRole('button', { name: /Generate Summary/i }));
+
     await waitFor(() => {
-      expect(screen.getByText('Patient is doing well.')).toBeInTheDocument();
+      expect(screen.getByText('Blood pressure was 120 mmHg.')).toBeInTheDocument();
+      expect(screen.getByText('Not in the record')).toBeInTheDocument();
+      expect(screen.getAllByText('Observation/mock-obs-1 (2024-05-01)').length).toBeGreaterThanOrEqual(1);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Mark Accurate/i }));
+
+    await waitFor(() => {
+      expect(api.post).toHaveBeenCalledWith(
+        `/api/patients/${mockPatientId}/ai/summary/feedback`,
+        { auditLogId: 'audit-123', accurate: true }
+      );
+      expect(screen.getByText(/Feedback saved: marked as accurate/i)).toBeInTheDocument();
     });
   });
 
   it('displays error message on 503 unavailable', async () => {
     const mockError = { response: { status: 503, data: { error: 'Service Unavailable' } } };
     (api.post as any).mockRejectedValue(mockError);
-    
+
     render(<AiSummaryPanel patientId={mockPatientId} />);
     const generateBtn = screen.getByRole('button', { name: /Generate Summary/i });
     fireEvent.click(generateBtn);
-    
+
     await waitFor(() => {
       expect(screen.getByText(/currently unavailable/i)).toBeInTheDocument();
     });

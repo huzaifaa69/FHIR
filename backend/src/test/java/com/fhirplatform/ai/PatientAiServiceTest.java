@@ -1,20 +1,24 @@
 package com.fhirplatform.ai;
 
+import com.fhirplatform.ai.PatientContext.SourceReference;
+import com.fhirplatform.ai.dto.AiSummaryRequest;
+import com.fhirplatform.ai.dto.AiSummaryResponse;
 import com.fhirplatform.patient.Patient;
 import com.fhirplatform.patient.PatientRepository;
 import com.fhirplatform.security.PatientAuthorizationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
@@ -37,7 +41,12 @@ class PatientAiServiceTest {
     @Mock
     private PatientAuthorizationService authorizationService;
 
-    @InjectMocks
+    @Mock
+    private AiAuditLogRepository auditLogRepository;
+
+    @Mock
+    private AiSummaryFeedbackRepository feedbackRepository;
+
     private PatientAiService patientAiService;
 
     private Patient mockPatient;
@@ -45,6 +54,17 @@ class PatientAiServiceTest {
 
     @BeforeEach
     void setUp() {
+        patientAiService = new PatientAiService(
+                patientRepository,
+                clinicalService,
+                authorizationService,
+                contextBuilder,
+                new AiSummaryStatementParser(),
+                llmProvider,
+                auditLogRepository,
+                feedbackRepository,
+                "llama3.1:8b"
+        );
         patientId = UUID.randomUUID();
         mockPatient = new Patient("fhir-123", "John", "Doe", LocalDate.of(1980, 1, 1), "male");
     }
@@ -55,7 +75,7 @@ class PatientAiServiceTest {
                 .when(authorizationService).checkAccess("unauthorized@modmed.test", patientId);
 
         assertThatThrownBy(() -> patientAiService.generatePatientSummary(
-                patientId, "unauthorized@modmed.test", new com.fhirplatform.ai.dto.AiSummaryRequest()))
+                patientId, "unauthorized@modmed.test", new AiSummaryRequest()))
                 .isInstanceOf(AccessDeniedException.class);
 
         verify(patientRepository, never()).findById(any());
@@ -75,7 +95,28 @@ class PatientAiServiceTest {
         when(llmProvider.generateText("Prompt Text")).thenThrow(new LlmProviderException("Service Unavailable"));
 
         assertThatThrownBy(() -> patientAiService.generatePatientSummary(
-                patientId, "doctor@modmed.test", new com.fhirplatform.ai.dto.AiSummaryRequest()))
+                patientId, "doctor@modmed.test", new AiSummaryRequest()))
                 .isInstanceOf(LlmProviderException.class);
+    }
+
+    @Test
+    void parsesCitedStatementsAndIncludesDisclaimer() {
+        doNothing().when(authorizationService).checkAccess("doctor@modmed.test", patientId);
+        when(patientRepository.findById(patientId)).thenReturn(Optional.of(mockPatient));
+        when(llmProvider.isAvailable()).thenReturn(true);
+
+        SourceReference obsRef = new SourceReference("Observation", "obs-1", "2024-05-01");
+        PatientContext mockContext = new PatientContext("Prompt Text", List.of(obsRef));
+        when(contextBuilder.buildContext(any(), any(), any(), any(), any())).thenReturn(mockContext);
+        when(llmProvider.generateText("Prompt Text"))
+                .thenReturn("- Blood pressure was 120 mmHg [Observation/obs-1 | 2024-05-01].");
+
+        AiSummaryResponse response = patientAiService.generatePatientSummary(
+                patientId, "doctor@modmed.test", new AiSummaryRequest());
+
+        assertThat(response.getDisclaimer()).isEqualTo("AI-generated summary. Verify against the source records.");
+        assertThat(response.getStatements()).hasSize(1);
+        assertThat(response.getStatements().get(0).text()).isEqualTo("Blood pressure was 120 mmHg.");
+        assertThat(response.getStatements().get(0).sources()).containsExactly(obsRef);
     }
 }

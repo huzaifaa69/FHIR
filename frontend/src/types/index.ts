@@ -64,14 +64,23 @@ export interface PagedResponse<T> {
 export interface AiSourceReference {
   resourceType: string;
   resourceId: string;
+  date?: string;
+}
+
+export interface AiSummaryStatement {
+  text: string;
+  sources: AiSourceReference[];
 }
 
 export interface AiSummaryResponse {
+  auditLogId?: string;
   patientId: string;
   summary: string;
+  statements?: AiSummaryStatement[];
   sources: AiSourceReference[];
   generatedBy: string;
   grounded: boolean;
+  disclaimer?: string;
   generatedAt: string;
 }
 
