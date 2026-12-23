@@ -1,5 +1,6 @@
 package com.fhirplatform.config;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -11,10 +12,12 @@ import java.time.Duration;
 public class RestTemplateConfig {
 
     @Bean
-    public RestTemplate restTemplate(RestTemplateBuilder builder) {
+    public RestTemplate restTemplate(
+            RestTemplateBuilder builder,
+            @Value("${ollama.read-timeout-seconds:180}") long readTimeoutSeconds) {
         return builder
                 .setConnectTimeout(Duration.ofSeconds(5))
-                .setReadTimeout(Duration.ofSeconds(60)) // Allow longer read for LLM generation
+                .setReadTimeout(Duration.ofSeconds(readTimeoutSeconds))
                 .build();
     }
 }
