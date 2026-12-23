@@ -45,15 +45,15 @@ Password for all demo accounts: `Demo123!` (never seeded in `prod`).
 
 Production (`SPRING_PROFILES_ACTIVE=prod`) uses PostgreSQL with Flyway migrations (`V1`–`V8`), Hibernate `ddl-auto=validate`, and disables the H2 console and `DemoDataSeeder`.
 
-There are **no default/fallback secrets** in `application.yml`, `application-prod.yml`, `ModMedFhirConfig`, or `docker-compose.yml`. The backend refuses to start in `prod` if `JWT_SECRET` is missing or shorter than 32 characters.
+There are **no default/fallback secrets** in `application.yml`, `application-prod.yml`, `RemoteFhirConfig`, or `docker-compose.yml`. The backend refuses to start in `prod` if `JWT_SECRET` is missing or shorter than 32 characters.
 
 | Variable | Required in `prod` | Description |
 |----------|--------------------|-------------|
 | `DB_HOST`, `DB_PORT`, `DB_NAME` | Yes (defaults: `localhost`, `5432`, `fhirplatform`) | PostgreSQL connection details |
 | `DB_USERNAME`, `DB_PASSWORD` | Yes (`DB_PASSWORD` has no fallback) | PostgreSQL credentials |
 | `JWT_SECRET` | Yes (≥ 32 chars, no fallback) | HMAC-SHA256 signing key for access & refresh JWTs |
-| `FHIR_PROVIDER` | Optional (default: `mock`) | `mock` or `modmed` |
-| `FHIR_MODMED_BASE_URL` / `FHIR_MODMED_TOKEN` | Required if `FHIR_PROVIDER=modmed` | Upstream FHIR base URL and bearer token (no fallback) |
+| `FHIR_PROVIDER` | Optional (default: `mock`) | `mock` or `remote` |
+| `FHIR_REMOTE_BASE_URL` / `FHIR_REMOTE_TOKEN` | Token required in `prod` when `FHIR_PROVIDER=remote` | Upstream FHIR R4 base URL and bearer token (token optional in `dev`/`demo` for local HAPI FHIR) |
 | `OLLAMA_BASE_URL` | Optional (default: `http://localhost:11434`) | Ollama server URL (use `http://host.docker.internal:11434` in Docker) |
 | `OLLAMA_MODEL` | Optional (default: `llama3.1:8b`) | Ollama model tag |
 
@@ -61,7 +61,7 @@ There are **no default/fallback secrets** in `application.yml`, `application-pro
 
 ## 3. Docker Compose Deployment
 
-> **Verification Status**: `backend/Dockerfile`, `frontend/Dockerfile`, `frontend/nginx.conf`, and `docker-compose.yml` are implemented and committed, but live Docker runtime (`docker compose up` and `nginx -t` inside a container) was **not executed locally** because Docker Engine was unavailable on the development machine.
+> **Verification Status**: `frontend/nginx.conf` (`nginx -t`), full-stack `docker compose up --build -d --wait`, `/actuator/health`, frontend serving, login through Nginx, and the optional `testdata` HAPI FHIR profile (`hapiproject/hapi:latest`) have all been verified locally on Docker Desktop.
 
 ```bash
 cp .env.example .env
@@ -72,6 +72,7 @@ docker compose up -d --build
 - **Frontend**: `http://localhost` (served by Nginx on port 80)
 - **Backend API**: Reverse-proxied internally by Nginx from `/api/` and `/actuator/` to `http://backend:8080`
 - **PostgreSQL**: Persisted in the `postgres_data` volume on the private `fhir-network` bridge (port 5432 is not exposed to the host)
+- **Optional HAPI FHIR Test Server (`testdata` profile)**: Not started by default. Start it with `docker compose --profile testdata up -d hapi-fhir` (exposes `http://localhost:8090/fhir`) or run `.\scripts\setup-synthea-testdata.ps1` to generate and load 20 Synthea patients automatically.
 
 ---
 

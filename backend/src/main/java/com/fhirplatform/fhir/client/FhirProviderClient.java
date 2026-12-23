@@ -8,13 +8,13 @@ import org.hl7.fhir.r4.model.*;
 import java.util.Optional;
 
 /**
- * Interface that all FHIR providers (Mock, ModMed, Generic) must implement.
+ * Interface that all FHIR providers (Mock, Remote FHIR R4) must implement.
  * Exposes core clinical data retrieval operations using HAPI FHIR R4 objects.
  */
 public interface FhirProviderClient {
 
     /**
-     * @return the unique name/identifier of this provider (e.g. "mock", "modmed", "epic")
+     * @return the unique name/identifier of this provider (e.g. "mock", "remote")
      */
     String getProviderName();
 

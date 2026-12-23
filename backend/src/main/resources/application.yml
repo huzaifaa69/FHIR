@@ -87,6 +87,9 @@ info:
 # ---------- FHIR Provider ----------
 fhir:
   provider: ${FHIR_PROVIDER:mock}
+  remote:
+    base-url: ${FHIR_REMOTE_BASE_URL:http://localhost:8090/fhir}
+    token: ${FHIR_REMOTE_TOKEN:}
 
 # ---------- AI / Ollama ----------
 ai:

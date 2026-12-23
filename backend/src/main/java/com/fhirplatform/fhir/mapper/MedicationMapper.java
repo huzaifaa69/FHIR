@@ -47,10 +47,24 @@ public class MedicationMapper {
         }
 
         com.fhirplatform.medication.Medication medication = new com.fhirplatform.medication.Medication(
-                fhirId, patient, status, intent, medCode, medDisplay, dosageInstruction, authoredOn
+                fhirId,
+                patient,
+                truncate(status, 50),
+                truncate(intent, 50),
+                truncate(medCode, 100),
+                truncate(medDisplay, 255),
+                dosageInstruction,
+                authoredOn
         );
         medication.setLastSyncedAt(Instant.now());
-        
+
         return medication;
+    }
+
+    private String truncate(String s, int maxLen) {
+        if (s == null || s.length() <= maxLen) {
+            return s;
+        }
+        return s.substring(0, maxLen);
     }
 }

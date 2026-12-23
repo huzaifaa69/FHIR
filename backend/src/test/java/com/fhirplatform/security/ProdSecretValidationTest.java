@@ -1,7 +1,7 @@
 package com.fhirplatform.security;
 
 import com.fhirplatform.fhir.config.FhirConfig;
-import com.fhirplatform.fhir.config.ModMedFhirConfig;
+import com.fhirplatform.fhir.config.RemoteFhirConfig;
 import com.fhirplatform.security.jwt.JwtTokenProvider;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -47,12 +47,24 @@ class ProdSecretValidationTest {
     }
 
     @Test
-    void modMedConfigFailsWithoutExplicitToken() {
+    void remoteFhirConfigFailsWithoutExplicitTokenInProd() {
         new ApplicationContextRunner()
                 .withConfiguration(AutoConfigurations.of(PropertyPlaceholderAutoConfiguration.class))
-                .withPropertyValues("fhir.provider=modmed")
-                .withUserConfiguration(FhirConfig.class, ModMedFhirConfig.class)
+                .withPropertyValues("spring.profiles.active=prod", "fhir.provider=remote")
+                .withUserConfiguration(FhirConfig.class, RemoteFhirConfig.class)
                 .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    void remoteFhirConfigAllowsOptionalTokenInNonProdProfile() {
+        new ApplicationContextRunner()
+                .withConfiguration(AutoConfigurations.of(PropertyPlaceholderAutoConfiguration.class))
+                .withPropertyValues(
+                        "spring.profiles.active=dev",
+                        "fhir.provider=remote",
+                        "fhir.remote.base-url=http://localhost:8090/fhir")
+                .withUserConfiguration(FhirConfig.class, RemoteFhirConfig.class)
+                .run(context -> assertThat(context).hasNotFailed());
     }
 
     @Test

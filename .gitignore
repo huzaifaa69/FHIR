@@ -58,3 +58,7 @@ backend/build/reports/
 backend/build/test-results/
 frontend/coverage/
 *.lcov
+
+# ===== Generated Synthetic Test Data (Synthea) =====
+testdata/
+synthea-with-dependencies.jar

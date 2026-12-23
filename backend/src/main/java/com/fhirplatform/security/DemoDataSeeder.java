@@ -4,6 +4,7 @@ import com.fhirplatform.patient.Patient;
 import com.fhirplatform.patient.PatientRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
@@ -32,15 +33,18 @@ public class DemoDataSeeder implements CommandLineRunner {
     private final UserRepository userRepository;
     private final PatientRepository patientRepository;
     private final UserPatientAssignmentRepository assignmentRepository;
+    private final String fhirProvider;
 
     public DemoDataSeeder(RoleRepository roleRepository,
                           UserRepository userRepository,
                           PatientRepository patientRepository,
-                          UserPatientAssignmentRepository assignmentRepository) {
+                          UserPatientAssignmentRepository assignmentRepository,
+                          @Value("${fhir.provider:mock}") String fhirProvider) {
         this.roleRepository = roleRepository;
         this.userRepository = userRepository;
         this.patientRepository = patientRepository;
         this.assignmentRepository = assignmentRepository;
+        this.fhirProvider = fhirProvider;
     }
 
     @Override
@@ -56,15 +60,18 @@ public class DemoDataSeeder implements CommandLineRunner {
         User staff = ensureDemoUser("staff@demo.com", "Casey", "Morgan", staffRole);
         ensureDemoUser("user@demo.com", "Alex", "Pending", userRole);
 
-        Patient p1 = ensureDemoPatient("mock-patient-1", "John", "Smith", LocalDate.of(1970, 1, 1), "male");
-        Patient p2 = ensureDemoPatient("mock-patient-2", "Jane", "Doe", LocalDate.of(1985, 5, 15), "female");
-        ensureDemoPatient("mock-patient-3", "Alex", "Rivera", LocalDate.of(1992, 9, 20), "other");
+        if ("mock".equalsIgnoreCase(fhirProvider)) {
+            Patient p1 = ensureDemoPatient("mock-patient-1", "John", "Smith", LocalDate.of(1970, 1, 1), "male");
+            Patient p2 = ensureDemoPatient("mock-patient-2", "Jane", "Doe", LocalDate.of(1985, 5, 15), "female");
+            ensureDemoPatient("mock-patient-3", "Alex", "Rivera", LocalDate.of(1992, 9, 20), "other");
 
-        ensureAssignment(provider, p1);
-        ensureAssignment(provider, p2);
-        ensureAssignment(staff, p1);
-
-        log.info("Seeded dev/demo roles, demo accounts, synthetic demo patients, and patient assignments");
+            ensureAssignment(provider, p1);
+            ensureAssignment(provider, p2);
+            ensureAssignment(staff, p1);
+            log.info("Seeded dev/demo roles, demo accounts, synthetic mock patients, and patient assignments");
+        } else {
+            log.info("Seeded dev/demo roles and demo accounts (skipping mock patients because fhir.provider={})", fhirProvider);
+        }
     }
 
     private Role ensureRole(String name, String description) {

@@ -39,7 +39,7 @@ function request(path, method, data, token) {
 async function runTests() {
   console.log("1. Testing Registration...");
   const regRes = await request('/api/auth/register', 'POST', {
-    email: 'devuser2@modmed.test',
+    email: 'devuser2@clinic.test',
     password: 'password123',
     firstName: 'Dev',
     lastName: 'User'
@@ -49,7 +49,7 @@ async function runTests() {
   
   console.log("\\n2. Testing Login...");
   const loginRes = await request('/api/auth/login', 'POST', {
-    email: 'devuser2@modmed.test',
+    email: 'devuser2@clinic.test',
     password: 'password123'
   });
   console.log("Login Response:", loginRes.status, "Token:", loginRes.data?.accessToken?.substring(0, 20) + "...");

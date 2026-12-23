@@ -29,7 +29,7 @@ The FHIR Patient Insights Platform implements authentication, role-based access 
 - **Non-PHI Audit Logging**: `ai_audit_logs` records metadata and `ResourceType/fhirId` references only — never prompts, clinical text, or summary text. `ai_summary_feedback` records clinician `accurate` booleans without clinical content.
 
 ## Secrets Management
-- No default/fallback secrets remain in `application.yml`, `application-prod.yml`, `ModMedFhirConfig`, or `docker-compose.yml`.
+- No default/fallback secrets remain in `application.yml`, `application-prod.yml`, `RemoteFhirConfig`, or `docker-compose.yml`.
 - Under the `prod` profile, startup fails if `JWT_SECRET` is missing, blank, or shorter than 32 characters.
-- When `fhir.provider=modmed`, startup fails unless `fhir.modmed.token` is explicitly configured.
+- When `fhir.provider=remote`, `fhir.remote.token` is strictly required in the `prod` profile (optional in `dev`/`demo` for unauthenticated local HAPI FHIR servers).
 - Demo accounts and synthetic demo patients are seeded **only** by `DemoDataSeeder` under `dev` and `demo` profiles — never in `prod`.

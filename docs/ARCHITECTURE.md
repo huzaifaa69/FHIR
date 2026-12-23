@@ -11,7 +11,7 @@ graph LR
     Nginx -->|Serves SPA| Static["Static Assets"]
     Nginx -->|Proxies /api & /actuator| Spring["Spring Boot API"]
     Spring --> DB[("PostgreSQL")]
-    Spring --> FHIR["FhirProviderFactory (Mock / ModMed)"]
+    Spring --> FHIR["FhirProviderFactory (Mock / Remote FHIR R4)"]
     Spring --> AI["OllamaLlmProvider"]
 ```
 
@@ -56,7 +56,7 @@ sequenceDiagram
     Authz-->>Controller: Authorized
     Controller->>ClinicalService: syncClinicalData(patientId)
     ClinicalService->>FhirFactory: getDefaultClient()
-    FhirFactory-->>ClinicalService: Mock or ModMed adapter
+    FhirFactory-->>ClinicalService: Mock or Remote FHIR R4 adapter
     ClinicalService->>Provider: searchEncounters / Observations / Appointments / Medications
     Provider-->>ClinicalService: FhirSearchResult
     ClinicalService->>DB: Upsert normalized clinical rows

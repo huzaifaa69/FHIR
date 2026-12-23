@@ -1,7 +1,5 @@
 package com.fhirplatform.fhir.client;
 
-import ca.uhn.fhir.context.FhirContext;
-import ca.uhn.fhir.rest.client.api.IGenericClient;
 import com.fhirplatform.fhir.model.FhirSearchCriteria;
 import com.fhirplatform.fhir.model.FhirSearchResult;
 import com.github.tomakehurst.wiremock.WireMockServer;
@@ -24,16 +22,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @SpringBootTest
 @ActiveProfiles("test")
 @TestPropertySource(properties = {
-        "fhir.provider=modmed",
-        "fhir.modmed.base-url=http://localhost:8089/fhir/r4",
-        "fhir.modmed.token=test-token"
+        "fhir.provider=remote",
+        "fhir.remote.base-url=http://localhost:8089/fhir/r4",
+        "fhir.remote.token=test-token"
 })
-class ModMedFhirProviderAdapterTest {
+class RemoteFhirProviderAdapterTest {
 
     private static WireMockServer wireMockServer;
 
     @Autowired
-    private ModMedFhirProviderAdapter modMedAdapter;
+    private RemoteFhirProviderAdapter remoteAdapter;
 
     @BeforeAll
     static void setupClass() {
@@ -50,7 +48,6 @@ class ModMedFhirProviderAdapterTest {
 
     @Test
     void testGetPatientSuccess() {
-        // Arrange
         String fhirId = "12345";
         String mockResponse = """
                 {
@@ -74,10 +71,8 @@ class ModMedFhirProviderAdapterTest {
                         .withHeader("Content-Type", "application/fhir+json")
                         .withBody(mockResponse)));
 
-        // Act
-        Optional<Patient> patientOpt = modMedAdapter.getPatient(fhirId);
+        Optional<Patient> patientOpt = remoteAdapter.getPatient(fhirId);
 
-        // Assert
         assertTrue(patientOpt.isPresent());
         Patient patient = patientOpt.get();
         assertEquals("12345", patient.getIdElement().getIdPart());
@@ -86,14 +81,56 @@ class ModMedFhirProviderAdapterTest {
 
     @Test
     void testGetPatientNotFound() {
-        // Arrange
         wireMockServer.stubFor(get(urlEqualTo("/fhir/r4/Patient/999"))
                 .willReturn(aResponse().withStatus(404)));
 
-        // Act
-        Optional<Patient> patientOpt = modMedAdapter.getPatient("999");
+        Optional<Patient> patientOpt = remoteAdapter.getPatient("999");
 
-        // Assert
         assertTrue(patientOpt.isEmpty());
+    }
+
+    @Test
+    void testSearchPatientsFollowsNextPageWithDefaultPageSize() {
+        String page1 = """
+                {
+                  "resourceType": "Bundle",
+                  "type": "searchset",
+                  "link": [
+                    { "relation": "next", "url": "http://localhost:8089/fhir/r4/Patient?_page=2" }
+                  ],
+                  "entry": [
+                    { "resource": { "resourceType": "Patient", "id": "p-1", "name": [{ "family": "Alpha" }] } }
+                  ]
+                }
+                """;
+        String page2 = """
+                {
+                  "resourceType": "Bundle",
+                  "type": "searchset",
+                  "entry": [
+                    { "resource": { "resourceType": "Patient", "id": "p-2", "name": [{ "family": "Beta" }] } }
+                  ]
+                }
+                """;
+
+        wireMockServer.stubFor(get(urlPathEqualTo("/fhir/r4/Patient"))
+                .withQueryParam("_count", equalTo("200"))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/fhir+json")
+                        .withBody(page1)));
+
+        wireMockServer.stubFor(get(urlEqualTo("/fhir/r4/Patient?_page=2"))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/fhir+json")
+                        .withBody(page2)));
+
+        FhirSearchCriteria criteria = new FhirSearchCriteria(); // count intentionally null
+        FhirSearchResult<Patient> result = remoteAdapter.searchPatients(criteria);
+
+        assertEquals(2, result.total());
+        assertEquals("p-1", result.resources().get(0).getIdElement().getIdPart());
+        assertEquals("p-2", result.resources().get(1).getIdElement().getIdPart());
     }
 }

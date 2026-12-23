@@ -72,10 +72,10 @@ class PatientAiServiceTest {
     @Test
     void authorizationCheckedBeforeContextRetrieval() {
         doThrow(new AccessDeniedException("Access is denied"))
-                .when(authorizationService).checkAccess("unauthorized@modmed.test", patientId);
+                .when(authorizationService).checkAccess("unauthorized@clinic.test", patientId);
 
         assertThatThrownBy(() -> patientAiService.generatePatientSummary(
-                patientId, "unauthorized@modmed.test", new AiSummaryRequest()))
+                patientId, "unauthorized@clinic.test", new AiSummaryRequest()))
                 .isInstanceOf(AccessDeniedException.class);
 
         verify(patientRepository, never()).findById(any());
@@ -86,7 +86,7 @@ class PatientAiServiceTest {
 
     @Test
     void ollamaFailureIsHandled() {
-        doNothing().when(authorizationService).checkAccess("doctor@modmed.test", patientId);
+        doNothing().when(authorizationService).checkAccess("doctor@clinic.test", patientId);
         when(patientRepository.findById(patientId)).thenReturn(Optional.of(mockPatient));
         when(llmProvider.isAvailable()).thenReturn(true);
 
@@ -95,13 +95,13 @@ class PatientAiServiceTest {
         when(llmProvider.generateText("Prompt Text")).thenThrow(new LlmProviderException("Service Unavailable"));
 
         assertThatThrownBy(() -> patientAiService.generatePatientSummary(
-                patientId, "doctor@modmed.test", new AiSummaryRequest()))
+                patientId, "doctor@clinic.test", new AiSummaryRequest()))
                 .isInstanceOf(LlmProviderException.class);
     }
 
     @Test
     void parsesCitedStatementsAndIncludesDisclaimer() {
-        doNothing().when(authorizationService).checkAccess("doctor@modmed.test", patientId);
+        doNothing().when(authorizationService).checkAccess("doctor@clinic.test", patientId);
         when(patientRepository.findById(patientId)).thenReturn(Optional.of(mockPatient));
         when(llmProvider.isAvailable()).thenReturn(true);
 
@@ -112,7 +112,7 @@ class PatientAiServiceTest {
                 .thenReturn("- Blood pressure was 120 mmHg [Observation/obs-1 | 2024-05-01].");
 
         AiSummaryResponse response = patientAiService.generatePatientSummary(
-                patientId, "doctor@modmed.test", new AiSummaryRequest());
+                patientId, "doctor@clinic.test", new AiSummaryRequest());
 
         assertThat(response.getDisclaimer()).isEqualTo("AI-generated summary. Verify against the source records.");
         assertThat(response.getStatements()).hasSize(1);
