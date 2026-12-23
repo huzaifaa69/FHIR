@@ -5,6 +5,7 @@ backend/bin/
 backend/out/
 *.class
 *.jar
+!backend/gradle/wrapper/gradle-wrapper.jar
 *.war
 *.ear
 

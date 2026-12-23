@@ -1,0 +1,4 @@
+# Keep the Unix wrapper script runnable on Linux CI/Docker regardless of the committer's OS
+backend/gradlew text eol=lf
+*.bat text eol=crlf
+*.jar binary
