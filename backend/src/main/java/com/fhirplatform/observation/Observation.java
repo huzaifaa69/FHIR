@@ -37,7 +37,7 @@ public class Observation {
     @Column(name = "code_display")
     private String codeDisplay;
 
-    @Column(name = "obs_value")
+    @Column(name = "obs_value", columnDefinition = "TEXT")
     private String value;
 
     private String unit;

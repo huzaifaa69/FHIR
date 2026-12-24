@@ -95,4 +95,58 @@ class AiSummaryStatementParserTest {
         assertThat(result.get(0).sources()).containsExactly(encRef);
         assertThat(result.get(0).verified()).isTrue();
     }
+
+    @Test
+    void dropsPreambleAndHeaderOnlyLines() {
+        SourceReference obsRef = new SourceReference("Observation", "obs-1", "2026-05-26");
+        List<SourceReference> allowed = List.of(obsRef);
+
+        String raw = """
+                Here is a concise summary of the patient's clinical records with citations:
+                ### Laboratory Results
+                **Medications:**
+                The patient's laboratory results from May 26, 2026, show the following values:
+                - Glucose was 95 mg/dL [Observation/obs-1 | 2026-05-26].
+                The patient has been prescribed the following medications:
+                """;
+
+        List<SummaryStatement> result = parser.parse(raw, allowed);
+
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).text()).isEqualTo("Glucose was 95 mg/dL.");
+        assertThat(result.get(0).sources()).containsExactly(obsRef);
+        assertThat(result.get(0).verified()).isTrue();
+    }
+
+    @Test
+    void cleansDanglingCommasConjunctionsAndDropsEmptyContent() {
+        SourceReference enc1 = new SourceReference("Encounter", "enc-1", "2026-05-01");
+        SourceReference enc2 = new SourceReference("Encounter", "enc-2", "2026-05-02");
+        SourceReference oct1 = new SourceReference("Observation", "oct-1", "2026-09-30");
+        SourceReference oct2 = new SourceReference("Observation", "oct-2", "2026-09-30");
+        List<SourceReference> allowed = List.of(enc1, enc2, oct1, oct2);
+
+        String raw = """
+                - The patient has had encounters,,,,,,,,,,,,,,,,,,,. [Encounter/enc-1]
+                - The patient has had encounters and. [Encounter/enc-1] [Encounter/enc-2]
+                - The patient's retina is normal by OCT imaging in both eyes and. [Observation/oct-1] [Observation/oct-2]
+                - The patient had visits [Encounter/enc-1], [Encounter/enc-2],
+                - [Encounter/enc-1], [Encounter/enc-2], and [Observation/oct-1].
+                """;
+
+        List<SummaryStatement> result = parser.parse(raw, allowed);
+
+        assertThat(result).hasSize(4);
+        assertThat(result.get(0).text()).isEqualTo("The patient has had encounters.");
+        assertThat(result.get(0).verified()).isTrue();
+
+        assertThat(result.get(1).text()).isEqualTo("The patient has had encounters.");
+        assertThat(result.get(1).sources()).containsExactly(enc1, enc2);
+
+        assertThat(result.get(2).text()).isEqualTo("The patient's retina is normal by OCT imaging in both eyes.");
+        assertThat(result.get(2).sources()).containsExactly(oct1, oct2);
+
+        assertThat(result.get(3).text()).isEqualTo("The patient had visits");
+        assertThat(result.get(3).sources()).containsExactly(enc1, enc2);
+    }
 }

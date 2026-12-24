@@ -110,4 +110,91 @@ class PatientContextBuilderTest {
         assertThat(context.sourceReferences().stream().filter(s -> s.resourceType().equals("Observation")).map(PatientContext.SourceReference::resourceId))
                 .containsExactly("obs-new-3", "obs-new-2", "obs-new-1");
     }
+
+    @Test
+    void translatesAllEncounterClassCodesAndNeverSendsBareCodes() {
+        assertThat(PatientContextBuilder.translateEncounterClass("AMB")).isEqualTo("Ambulatory (outpatient visit)");
+        assertThat(PatientContextBuilder.translateEncounterClass("EMER")).isEqualTo("Emergency");
+        assertThat(PatientContextBuilder.translateEncounterClass("IMP")).isEqualTo("Inpatient");
+        assertThat(PatientContextBuilder.translateEncounterClass("HH")).isEqualTo("Home health");
+        assertThat(PatientContextBuilder.translateEncounterClass("VR")).isEqualTo("Virtual");
+        assertThat(PatientContextBuilder.translateEncounterClass("OBSENC")).isEqualTo("Other (code OBSENC)");
+        assertThat(PatientContextBuilder.translateEncounterClass(null)).isEqualTo("Other (code unknown)");
+
+        Patient patient = new Patient("p-1", "Jane", "Doe", LocalDate.of(1980, 1, 1), "female");
+        Instant ts = Instant.parse("2026-01-10T10:00:00Z");
+        List<Encounter> encounters = List.of(
+                new Encounter("e-amb", patient, "finished", "AMB", ts, ts),
+                new Encounter("e-emer", patient, "finished", "EMER", ts.minus(1, ChronoUnit.DAYS), ts),
+                new Encounter("e-imp", patient, "finished", "IMP", ts.minus(2, ChronoUnit.DAYS), ts),
+                new Encounter("e-hh", patient, "finished", "HH", ts.minus(3, ChronoUnit.DAYS), ts),
+                new Encounter("e-vr", patient, "finished", "VR", ts.minus(4, ChronoUnit.DAYS), ts),
+                new Encounter("e-other", patient, "finished", "XYZ", ts.minus(5, ChronoUnit.DAYS), ts)
+        );
+
+        String prompt = builder.buildContext(patient, List.of(), encounters, List.of(), null).promptText();
+
+        assertThat(prompt).contains("Type: Ambulatory (outpatient visit)");
+        assertThat(prompt).contains("Type: Emergency");
+        assertThat(prompt).contains("Type: Inpatient");
+        assertThat(prompt).contains("Type: Home health");
+        assertThat(prompt).contains("Type: Virtual");
+        assertThat(prompt).contains("Type: Other (code XYZ)");
+        assertThat(prompt).doesNotContain("Type: AMB");
+        assertThat(prompt).doesNotContain("Type: EMER");
+        assertThat(prompt).doesNotContain("Type: IMP");
+        assertThat(prompt).doesNotContain("Type: HH");
+        assertThat(prompt).doesNotContain("Type: VR");
+        assertThat(prompt).doesNotContain("Type: XYZ");
+    }
+
+    @Test
+    void computesRecordCountsInCodeAndInstructsModelNotToCountManually() {
+        Patient patient = new Patient("p-2", "John", "Smith", LocalDate.of(1970, 1, 1), "male");
+        Instant base = Instant.parse("2026-01-01T12:00:00Z");
+
+        List<Observation> observations = new ArrayList<>();
+        for (int i = 0; i < 25; i++) {
+            observations.add(new Observation("obs-" + i, patient, null, "final", "laboratory", "1", "Glucose", "95", "mg/dL", base.plus(i, ChronoUnit.DAYS)));
+        }
+        List<Encounter> encounters = new ArrayList<>();
+        for (int i = 0; i < 23; i++) {
+            encounters.add(new Encounter("enc-" + i, patient, "finished", i == 0 ? "EMER" : "AMB", base.plus(i, ChronoUnit.DAYS), base.plus(i, ChronoUnit.DAYS)));
+        }
+        List<Medication> medications = List.of(
+                new Medication("med-1", patient, "active", "order", "1", "Lisinopril", "Daily", base),
+                new Medication("med-2", patient, "active", "order", "2", "Metformin", "Daily", base)
+        );
+
+        String prompt = builder.buildContext(patient, observations, encounters, medications, null).promptText();
+
+        assertThat(prompt).contains("Do NOT count records by yourself");
+        assertThat(prompt).contains("--- RECORD COUNTS ---");
+        assertThat(prompt).contains("Encounters shown: 20 of 23 total (most recent only).");
+        assertThat(prompt).contains("Observations shown: 20 of 25 total (most recent only).");
+        assertThat(prompt).contains("Medications shown: 2 of 2 total.");
+    }
+
+    @Test
+    void formatsSurveyQuestionsVerbatimPerLineAndIncludesAccuracyRulesInSystemPrompt() {
+        Patient patient = new Patient("p-3", "Alex", "Taylor", LocalDate.of(1965, 5, 10), "female");
+        String prapareValue = "Within the last year, have you been afraid of your partner or ex-partner: No; "
+                + "Do you feel physically and emotionally safe where you currently live [PRAPARE]: Yes; "
+                + "Are you a refugee: No";
+        Observation survey = new Observation(
+                "obs-prapare", patient, null, "final", "survey", "93025-5",
+                "PRAPARE", prapareValue, null, Instant.parse("2026-05-01T10:00:00Z")
+        );
+
+        String prompt = builder.buildContext(patient, List.of(survey), List.of(), List.of(), null).promptText();
+
+        // Rule (d): survey verbatim rule + each question/answer on its own line
+        assertThat(prompt).contains("For survey answers, copy the answer exactly as written (for example 'No' stays 'No'). Never rephrase an answer into the opposite meaning.");
+        assertThat(prompt).contains("  * Within the last year, have you been afraid of your partner or ex-partner: No\n");
+        assertThat(prompt).contains("  * Do you feel physically and emotionally safe where you currently live [PRAPARE]: Yes\n");
+        assertThat(prompt).contains("  * Are you a refugee: No\n");
+
+        // Rule (e): no clinical value interpretation or unstated medication indication
+        assertThat(prompt).contains("State values and units exactly as recorded. Never describe a value as normal, abnormal, high, low or elevated. Never say why a medication was prescribed unless the record states a reason.");
+    }
 }

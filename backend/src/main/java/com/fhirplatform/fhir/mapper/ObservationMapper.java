@@ -116,7 +116,7 @@ public class ObservationMapper {
                 truncate(category, 100),
                 truncate(code, 100),
                 truncate(codeDisplay, 255),
-                truncate(value, 255),
+                value,
                 truncate(unit, 50),
                 effectiveTime
         );

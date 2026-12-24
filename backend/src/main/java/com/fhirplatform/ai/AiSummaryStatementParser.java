@@ -10,9 +10,11 @@ import java.util.regex.Pattern;
 
 /**
  * Parses raw LLM text into individual statements linked ONLY to authoritative
- * backend-provided {@link SourceReference} records, marks uncited statements as
- * {@code verified = false} (except "Not in the record"), and normalizes missing-data
- * answers with no validated citation to "Not in the record".
+ * backend-provided {@link SourceReference} records, drops non-factual preamble
+ * and header-only lines, cleans dangling punctuation/conjunctions left by
+ * citation removal, marks uncited factual statements as {@code verified = false}
+ * (except "Not in the record"), and normalizes missing-data answers with no
+ * validated citation to "Not in the record".
  */
 @Component
 public class AiSummaryStatementParser {
@@ -21,6 +23,21 @@ public class AiSummaryStatementParser {
 
     private static final Pattern BRACKET_CITATION = Pattern.compile("\\[([^\\]]+)]");
     private static final Pattern LEADING_BULLET = Pattern.compile("^\\s*(?:[-*•]|\\d+[.)])\\s+");
+    private static final Pattern PREAMBLE_LINE = Pattern.compile(
+            "(?i)^(?:"
+                    + "here\\s+(?:is|are)\\s+(?:a\\s+|the\\s+)?(?:concise\\s+|brief\\s+)?(?:summary|overview|clinical\\s+summary).*|"
+                    + "below\\s+(?:is|are)\\s+(?:a\\s+|the\\s+)?(?:concise\\s+|brief\\s+)?(?:summary|overview).*|"
+                    + "(?:concise\\s+|brief\\s+|clinical\\s+)?summary\\s+of\\s+(?:the\\s+)?(?:patient'?s?\\s+)?(?:clinical\\s+)?records.*|"
+                    + "based\\s+on\\s+(?:the\\s+)?(?:provided\\s+)?(?:patient\\s+)?records?,?\\s*(?:here\\s+(?:is|are).*)?"
+                    + ")$"
+    );
+    private static final Pattern MARKDOWN_HEADING_ONLY = Pattern.compile(
+            "^(?:#{1,6}\\s+.+|\\*\\*[^*]+\\*\\*:?)$"
+    );
+    private static final Pattern HAS_ALPHANUMERIC = Pattern.compile("[\\p{L}\\p{N}]");
+    private static final Pattern TRAILING_DANGLING_CONJUNCTION = Pattern.compile(
+            "(?i)(?:^|[,;\\s]+)\\b(?:and|or|to)\\s*([.!?])?$"
+    );
     private static final Pattern MISSING_INFO_PATTERN = Pattern.compile(
             "(?i)(not in the record|"
                     + "do not contain enough information|"
@@ -44,7 +61,15 @@ public class AiSummaryStatementParser {
 
         String[] lines = rawResponse.split("\\R+");
         for (String rawLine : lines) {
-            String line = LEADING_BULLET.matcher(rawLine.trim()).replaceFirst("").trim();
+            String trimmedRaw = rawLine.trim();
+            if (trimmedRaw.isBlank()) {
+                continue;
+            }
+            if (MARKDOWN_HEADING_ONLY.matcher(trimmedRaw).matches()) {
+                continue;
+            }
+
+            String line = LEADING_BULLET.matcher(trimmedRaw).replaceFirst("").trim();
             if (line.isBlank()) {
                 continue;
             }
@@ -76,12 +101,15 @@ public class AiSummaryStatementParser {
             }
             matcher.appendTail(cleaned);
 
-            String statementText = cleaned.toString()
-                    .replaceAll("\\s{2,}", " ")
-                    .replaceAll("\\s+([.,;:])", "$1")
-                    .trim();
+            String statementText = cleanStatementText(cleaned.toString());
 
-            if (statementText.isBlank()) {
+            // Drop statements left empty or punctuation-only after cleaning
+            if (statementText.isBlank() || !HAS_ALPHANUMERIC.matcher(statementText).find()) {
+                continue;
+            }
+
+            // Drop uncited preamble and header-only lines (e.g., "Here is a concise summary...", "...show:")
+            if (matchedSources.isEmpty() && isPreambleOrHeaderOnly(statementText)) {
                 continue;
             }
 
@@ -104,6 +132,41 @@ public class AiSummaryStatementParser {
             return List.of(new SummaryStatement(NOT_IN_RECORD, List.of(), true));
         }
         return List.copyOf(statements);
+    }
+
+    private String cleanStatementText(String text) {
+        String result = text.trim();
+        String previous;
+        do {
+            previous = result;
+            result = result
+                    .replaceAll("\\s{2,}", " ")
+                    .replaceAll("\\s+([.,;:!?])", "$1")
+                    // Collapse repeated commas/semicolons left behind by stripped citations (e.g. ",,,")
+                    .replaceAll(",(?:\\s*,)+", ",")
+                    .replaceAll(";(?:\\s*;)+", ";")
+                    // Remove commas/semicolons directly before terminal punctuation (e.g. ",." -> ".")
+                    .replaceAll("[,;]+\\s*([.!?])", "$1")
+                    // Remove trailing commas/semicolons when no terminal punctuation follows
+                    .replaceAll("[,;]+\\s*$", "")
+                    .trim();
+
+            // Strip trailing dangling conjunctions ("and", "and.", "or.", "to.") left by stripped citations
+            Matcher conjMatcher = TRAILING_DANGLING_CONJUNCTION.matcher(result);
+            if (conjMatcher.find()) {
+                String terminal = conjMatcher.group(1);
+                result = result.substring(0, conjMatcher.start()).trim() + (terminal != null ? terminal : "");
+            }
+        } while (!result.equals(previous));
+
+        return result;
+    }
+
+    private boolean isPreambleOrHeaderOnly(String text) {
+        if (text.endsWith(":")) {
+            return true;
+        }
+        return PREAMBLE_LINE.matcher(text).matches();
     }
 
     private Map<String, SourceReference> buildAuthoritativeLookup(List<SourceReference> sources) {
