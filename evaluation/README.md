@@ -17,7 +17,7 @@ Generated CSV files (`evaluation/*.csv`) are gitignored so evaluation outputs st
    cd backend
    $env:FHIR_PROVIDER="remote"
    $env:FHIR_REMOTE_BASE_URL="http://localhost:8090/fhir"
-   .\gradlew.bat bootRun --args="--spring.profiles.active=dev --ollama.read-timeout-seconds=600 --ollama.num-ctx=4096"
+   .\gradlew.bat bootRun --args="--spring.profiles.active=dev --ollama.read-timeout-seconds=600 --ollama.num-ctx=8192"
 
    # Terminal 2 — Load 20 Synthea patients into HAPI FHIR, sync into the app,
    # and assign all 20 to provider@demo.com
@@ -43,10 +43,19 @@ Optional flags:
 - `--limit 20` — Number of patients to evaluate (default `20`; `0` = all assigned patients)
 - `--runs 2` — Summary calls per patient (default `2`)
 - `--question "..."` — Optional custom question instead of the default clinical summary
-- `--timeout 600` — Per-request HTTP timeout in seconds (default `600`)
-- `--resume` — Resume an interrupted run by skipping patients already recorded in `evaluation/patient_summary.csv`
+- `--timeout 660` — Per-request HTTP timeout in seconds (default `660`)
+- `--retries 2` — Retries per summary call on transient error (default `2`)
+- `--continue-on-error` — Skip patients that fail after retries instead of aborting the whole run
+- `--resume` — Resume an interrupted run by skipping patients already recorded in the summary CSV
+- `--results-file results_after.csv` / `--summary-file patient_summary_after.csv` — Custom output filenames inside `evaluation/`
 
 The script flushes CSV output after each patient and automatically refreshes the JWT before the 15-minute access-token expiry so long local CPU runs complete reliably without losing progress.
+
+To compare a baseline run (`results_baseline.csv` / `patient_summary_baseline.csv`) against an after run (`results_after.csv` / `patient_summary_after.csv`) and generate `needs_review.csv` and `human_review.csv`:
+
+```powershell
+python evaluation/compare.py
+```
 
 ---
 
@@ -79,6 +88,14 @@ The script flushes CSV output after each patient and automatically refreshes the
 | `unverified_count` | Count of statements with `verified=false` (uncited factual claims) |
 | `not_in_record_count` | Count of `"Not in the record"` fallback statements |
 | `run1_run2_word_overlap` | Jaccard word overlap (`|W1 ∩ W2| / |W1 ∪ W2|`) between run 1 and run 2 (`0.0000`–`1.0000`) |
+| `run1_duration_seconds` / `run2_duration_seconds` | Generation duration in seconds for each run (from `ai_audit_logs.duration_ms`) |
+| `run1_prompt_eval_count` / `run2_prompt_eval_count` | Prompt token count evaluated by Ollama for each run (from `ai_audit_logs.prompt_eval_count`) |
+| `run1_prompt_truncated` / `run2_prompt_truncated` | Whether `prompt_eval_count >= num_ctx` (`true`/`false`, from `ai_audit_logs.prompt_truncated`) |
+
+### 3. `evaluation/needs_review.csv` and `evaluation/human_review.csv` (from `compare.py`)
+
+- `needs_review.csv`: every row in `results_after.csv` whose `statement_text` contains a number not found in `cited_source_records`.
+- `human_review.csv`: all rows from `results_after.csv` for the 5 patients with the most `correct (Y/N) = N` rows in `results_baseline.csv`, with empty `correct (Y/N)`, `citation_right (Y/N)`, `invented (Y/N)`, and `notes` columns for manual grading.
 
 ---
 

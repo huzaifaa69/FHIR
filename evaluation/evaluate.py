@@ -3,9 +3,11 @@
 
 Logs in as the demo provider (default: provider@demo.com), calls
 POST /api/patients/{id}/ai/summary twice per patient, pulls every cited source
-record from the app database via the authenticated clinical APIs, and writes:
-  - evaluation/results.csv          (one row per statement + manual grading columns)
-  - evaluation/patient_summary.csv  (one row per patient + run1/run2 word overlap)
+record from the app database via the authenticated clinical APIs, reads prompt
+size / latency / truncation metrics from ai_audit_logs via
+GET /api/patients/{id}/ai/audit-logs/{auditLogId}, and writes:
+  - evaluation/results.csv (or --results-file)          (one row per statement + empty manual grading columns)
+  - evaluation/patient_summary.csv (or --summary-file)  (one row per patient + run1/run2 overlap & audit metrics)
 
 Uses Python 3 standard library only (no third-party packages required).
 """
@@ -256,7 +258,8 @@ def call_summary_with_retry(
     patient_id: str,
     question: str,
     timeout: int,
-    retries: int = 1,
+    retries: int = 2,
+    retry_delay: int = 30,
 ) -> dict[str, Any]:
     body = {"question": question} if question else {}
     last_err: Exception | None = None
@@ -271,9 +274,46 @@ def call_summary_with_retry(
         except Exception as exc:
             last_err = exc
             if attempt < retries:
-                time.sleep(2)
+                print(
+                    f"    WARNING: attempt {attempt + 1}/{retries + 1} failed ({exc}); "
+                    f"waiting {retry_delay}s before retry...",
+                    flush=True,
+                )
+                time.sleep(retry_delay)
     assert last_err is not None
     raise last_err
+
+
+def fetch_audit_metrics(
+    client: ApiClient,
+    patient_id: str,
+    audit_log_id: str | None,
+    fallback_elapsed: float,
+) -> dict[str, str]:
+    """Read duration_seconds, prompt_eval_count, and prompt_truncated from ai_audit_logs."""
+    metrics = {
+        "duration_seconds": f"{fallback_elapsed:.2f}",
+        "prompt_eval_count": "",
+        "prompt_truncated": "",
+    }
+    if not audit_log_id:
+        return metrics
+
+    try:
+        audit = client.request_json(
+            "GET",
+            f"/api/patients/{patient_id}/ai/audit-logs/{audit_log_id}",
+            timeout=30,
+        ) or {}
+        if audit.get("durationMs") is not None:
+            metrics["duration_seconds"] = f"{float(audit['durationMs']) / 1000.0:.2f}"
+        if audit.get("promptEvalCount") is not None:
+            metrics["prompt_eval_count"] = str(audit["promptEvalCount"])
+        if audit.get("promptTruncated") is not None:
+            metrics["prompt_truncated"] = "true" if audit["promptTruncated"] else "false"
+    except Exception as exc:
+        print(f"    WARNING: failed to read audit log {audit_log_id}: {exc}", flush=True)
+    return metrics
 
 
 def main() -> int:
@@ -288,11 +328,17 @@ def main() -> int:
     parser.add_argument("--limit", type=int, default=20, help="Max patients to evaluate (0 = all)")
     parser.add_argument("--runs", type=int, default=2, help="Summary runs per patient (default: 2)")
     parser.add_argument("--question", default="", help="Optional custom question passed to AI summary")
-    parser.add_argument("--timeout", type=int, default=600, help="Per-request HTTP timeout in seconds (default: 600)")
+    parser.add_argument("--timeout", type=int, default=660, help="Per-request HTTP timeout in seconds (default: 660)")
+    parser.add_argument("--retries", type=int, default=2, help="Retries per summary call on transient error (default: 2)")
+    parser.add_argument(
+        "--continue-on-error",
+        action="store_true",
+        help="Log and skip patients that fail after retries instead of aborting the whole run",
+    )
     parser.add_argument(
         "--resume",
         action="store_true",
-        help="Append to existing CSVs and skip patients already present in patient_summary.csv",
+        help="Append to existing CSVs and skip patients already present in the summary CSV",
     )
     parser.add_argument(
         "--output-dir",
@@ -300,12 +346,22 @@ def main() -> int:
         default=eval_dir,
         help="Output directory (defaults to evaluation/)",
     )
+    parser.add_argument(
+        "--results-file",
+        default="results.csv",
+        help="Filename for per-statement CSV inside output-dir (default: results.csv)",
+    )
+    parser.add_argument(
+        "--summary-file",
+        default="patient_summary.csv",
+        help="Filename for per-patient summary CSV inside output-dir (default: patient_summary.csv)",
+    )
     args = parser.parse_args()
 
     out_dir: Path = args.output_dir.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
-    results_path = out_dir / "results.csv"
-    summary_path = out_dir / "patient_summary.csv"
+    results_path = out_dir / args.results_file
+    summary_path = out_dir / args.summary_file
 
     client = ApiClient(args.base_url, args.email, args.password, timeout=args.timeout)
     print(f"Logging in as {args.email} at {args.base_url} ...", flush=True)
@@ -330,14 +386,17 @@ def main() -> int:
         return 1
 
     completed_ids: set[str] = set()
+    completed_names: set[str] = set()
     if args.resume and summary_path.exists() and results_path.exists():
         with summary_path.open("r", encoding="utf-8", newline="") as existing_f:
             for row in csv.DictReader(existing_f):
                 if row.get("patient_id"):
                     completed_ids.add(row["patient_id"])
+                if row.get("patient_name"):
+                    completed_names.add(row["patient_name"])
         print(f"Resuming: skipping {len(completed_ids)} already-evaluated patient(s).", flush=True)
 
-    file_mode = "a" if (args.resume and completed_ids) else "w"
+    file_mode = "a" if (args.resume and (completed_ids or completed_names)) else "w"
     write_header = file_mode == "w"
 
     print(
@@ -366,6 +425,12 @@ def main() -> int:
         "unverified_count",
         "not_in_record_count",
         "run1_run2_word_overlap",
+        "run1_duration_seconds",
+        "run2_duration_seconds",
+        "run1_prompt_eval_count",
+        "run2_prompt_eval_count",
+        "run1_prompt_truncated",
+        "run2_prompt_truncated",
     ]
 
     total_statements_all = 0
@@ -373,6 +438,7 @@ def main() -> int:
     total_unverified_all = 0
     total_not_in_record_all = 0
     overlaps: list[float] = []
+    failed_patients: list[tuple[str, str]] = []
     started_all = time.monotonic()
 
     with (
@@ -387,17 +453,20 @@ def main() -> int:
 
         for idx, patient in enumerate(patients, start=1):
             pid = patient["id"]
-            if pid in completed_ids:
-                continue
             pname = f"{clean_one_line(patient.get('lastName'))}, {clean_one_line(patient.get('firstName'))}".strip(", ")
+            if pid in completed_ids or pname in completed_names:
+                continue
             record_index = build_source_record_index(client, patient)
 
             run_texts: dict[int, list[str]] = {}
+            run_audit: dict[int, dict[str, str]] = {}
+            patient_result_rows: list[dict[str, Any]] = []
             p_total = 0
             p_verified = 0
             p_unverified = 0
             p_not_in_record = 0
             run_timings: list[str] = []
+            patient_failed = False
 
             for run_num in range(1, args.runs + 1):
                 print(
@@ -405,8 +474,24 @@ def main() -> int:
                     flush=True,
                 )
                 t0 = time.monotonic()
-                resp = call_summary_with_retry(client, pid, args.question, timeout=args.timeout)
+                try:
+                    resp = call_summary_with_retry(
+                        client, pid, args.question, timeout=args.timeout, retries=args.retries
+                    )
+                except Exception as exc:
+                    if args.continue_on_error:
+                        print(
+                            f"  [{idx:02d}/{len(patients)}] ERROR skipping {pname} after retries: {exc}",
+                            flush=True,
+                        )
+                        failed_patients.append((pname, str(exc)))
+                        patient_failed = True
+                        break
+                    raise
                 elapsed = time.monotonic() - t0
+                audit_metrics = fetch_audit_metrics(client, pid, resp.get("auditLogId"), elapsed)
+                run_audit[run_num] = audit_metrics
+
                 statements = resp.get("statements") or []
                 run_texts[run_num] = []
 
@@ -425,7 +510,7 @@ def main() -> int:
                     if text.lower() == NOT_IN_RECORD.lower():
                         p_not_in_record += 1
 
-                    res_writer.writerow(
+                    patient_result_rows.append(
                         {
                             "patient_id": pid,
                             "run_number": run_num,
@@ -439,7 +524,14 @@ def main() -> int:
                         }
                     )
 
-                run_timings.append(f"run{run_num}={len(statements)} stmts ({elapsed:.1f}s)")
+                run_timings.append(
+                    f"run{run_num}={len(statements)} stmts ({audit_metrics['duration_seconds']}s, "
+                    f"prompt_tok={audit_metrics['prompt_eval_count'] or '?'}, "
+                    f"trunc={audit_metrics['prompt_truncated'] or '?'})"
+                )
+
+            if patient_failed:
+                continue
 
             overlap = word_overlap_jaccard(run_texts.get(1, []), run_texts.get(2, []))
             overlaps.append(overlap)
@@ -448,6 +540,10 @@ def main() -> int:
             total_unverified_all += p_unverified
             total_not_in_record_all += p_not_in_record
 
+            r1_m = run_audit.get(1, {"duration_seconds": "", "prompt_eval_count": "", "prompt_truncated": ""})
+            r2_m = run_audit.get(2, {"duration_seconds": "", "prompt_eval_count": "", "prompt_truncated": ""})
+
+            res_writer.writerows(patient_result_rows)
             sum_writer.writerow(
                 {
                     "patient_id": pid,
@@ -459,6 +555,12 @@ def main() -> int:
                     "unverified_count": p_unverified,
                     "not_in_record_count": p_not_in_record,
                     "run1_run2_word_overlap": f"{overlap:.4f}",
+                    "run1_duration_seconds": r1_m["duration_seconds"],
+                    "run2_duration_seconds": r2_m["duration_seconds"],
+                    "run1_prompt_eval_count": r1_m["prompt_eval_count"],
+                    "run2_prompt_eval_count": r2_m["prompt_eval_count"],
+                    "run1_prompt_truncated": r1_m["prompt_truncated"],
+                    "run2_prompt_truncated": r2_m["prompt_truncated"],
                 }
             )
             res_f.flush()
@@ -481,6 +583,11 @@ def main() -> int:
     )
     print(f"Wrote {results_path}", flush=True)
     print(f"Wrote {summary_path}", flush=True)
+    if failed_patients:
+        print(f"WARNING: {len(failed_patients)} patient(s) failed and were skipped:", flush=True)
+        for fname, ferr in failed_patients:
+            print(f"  - {fname}: {ferr}", flush=True)
+        return 2
     return 0
 
 
