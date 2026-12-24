@@ -1,5 +1,7 @@
 package com.fhirplatform.ai;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -12,6 +14,8 @@ import java.util.stream.Collectors;
  */
 @Service
 public class AiAuditService {
+
+    private static final Logger log = LoggerFactory.getLogger(AiAuditService.class);
 
     private final AiAuditLogRepository auditLogRepository;
 
@@ -26,6 +30,17 @@ public class AiAuditService {
                                   boolean success,
                                   String errorMessage,
                                   List<PatientContext.SourceReference> sources) {
+        return logAiAction(userEmail, patientId, action, model, success, errorMessage, sources, null);
+    }
+
+    public AiAuditLog logAiAction(String userEmail,
+                                  UUID patientId,
+                                  String action,
+                                  String model,
+                                  boolean success,
+                                  String errorMessage,
+                                  List<PatientContext.SourceReference> sources,
+                                  LlmGenerationResult metrics) {
         String sourceStr = "";
         if (sources != null && !sources.isEmpty()) {
             sourceStr = sources.stream()
@@ -46,6 +61,22 @@ public class AiAuditService {
                 errorMessage,
                 sourceStr
         );
+
+        if (metrics != null) {
+            logEntry.setPromptEvalCount(metrics.promptEvalCount());
+            logEntry.setEvalCount(metrics.evalCount());
+            logEntry.setDurationMs(metrics.durationMs());
+            logEntry.setNumCtx(metrics.numCtx());
+            if (metrics.promptEvalCount() != null && metrics.numCtx() != null) {
+                boolean truncated = metrics.promptEvalCount() >= metrics.numCtx();
+                logEntry.setPromptTruncated(truncated);
+                if (truncated) {
+                    log.warn("AI prompt reached/exceeded context window: prompt_eval_count={} >= num_ctx={} (patientId={}, model={})",
+                            metrics.promptEvalCount(), metrics.numCtx(), patientId, model);
+                }
+            }
+        }
+
         return auditLogRepository.save(logEntry);
     }
 }

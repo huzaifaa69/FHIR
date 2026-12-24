@@ -34,6 +34,21 @@ public class AiAuditLog {
     @Column(name = "source_references", length = 2000)
     private String sourceReferences;
 
+    @Column(name = "prompt_eval_count")
+    private Integer promptEvalCount;
+
+    @Column(name = "eval_count")
+    private Integer evalCount;
+
+    @Column(name = "duration_ms")
+    private Long durationMs;
+
+    @Column(name = "num_ctx")
+    private Integer numCtx;
+
+    @Column(name = "prompt_truncated")
+    private Boolean promptTruncated;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt = Instant.now();
 
@@ -57,5 +72,16 @@ public class AiAuditLog {
     public boolean isSuccess() { return success; }
     public String getErrorMessage() { return errorMessage; }
     public String getSourceReferences() { return sourceReferences; }
+    public Integer getPromptEvalCount() { return promptEvalCount; }
+    public Integer getEvalCount() { return evalCount; }
+    public Long getDurationMs() { return durationMs; }
+    public Integer getNumCtx() { return numCtx; }
+    public Boolean getPromptTruncated() { return promptTruncated; }
     public Instant getCreatedAt() { return createdAt; }
+
+    public void setPromptEvalCount(Integer promptEvalCount) { this.promptEvalCount = promptEvalCount; }
+    public void setEvalCount(Integer evalCount) { this.evalCount = evalCount; }
+    public void setDurationMs(Long durationMs) { this.durationMs = durationMs; }
+    public void setNumCtx(Integer numCtx) { this.numCtx = numCtx; }
+    public void setPromptTruncated(Boolean promptTruncated) { this.promptTruncated = promptTruncated; }
 }

@@ -38,6 +38,11 @@ public class OllamaLlmProvider implements LlmProvider {
 
     @Override
     public String generateText(String prompt) {
+        return generate(prompt).text();
+    }
+
+    @Override
+    public LlmGenerationResult generate(String prompt) {
         String endpoint = baseUrl + "/api/generate";
 
         Map<String, Object> requestBody = Map.of(
@@ -57,7 +62,19 @@ public class OllamaLlmProvider implements LlmProvider {
         try {
             ResponseEntity<Map> response = restTemplate.postForEntity(endpoint, entity, Map.class);
             if (response.getStatusCode().is2xxSuccessful() && response.getBody() != null) {
-                return (String) response.getBody().get("response");
+                Map<?, ?> body = response.getBody();
+                String text = (String) body.get("response");
+                Integer promptEvalCount = toInteger(body.get("prompt_eval_count"));
+                Integer evalCount = toInteger(body.get("eval_count"));
+                Long totalDurationNs = toLong(body.get("total_duration"));
+                Long durationMs = totalDurationNs != null ? totalDurationNs / 1_000_000L : null;
+
+                if (promptEvalCount != null && promptEvalCount >= numCtx) {
+                    log.warn("Ollama prompt may have been truncated: prompt_eval_count={} >= num_ctx={} (model={})",
+                            promptEvalCount, numCtx, model);
+                }
+
+                return new LlmGenerationResult(text, promptEvalCount, evalCount, durationMs, numCtx);
             } else {
                 log.error("Ollama responded with status: {}", response.getStatusCode());
                 throw new LlmProviderException("Ollama provider failed with status: " + response.getStatusCode());
@@ -76,5 +93,19 @@ public class OllamaLlmProvider implements LlmProvider {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    private Integer toInteger(Object value) {
+        if (value instanceof Number num) {
+            return num.intValue();
+        }
+        return null;
+    }
+
+    private Long toLong(Object value) {
+        if (value instanceof Number num) {
+            return num.longValue();
+        }
+        return null;
     }
 }

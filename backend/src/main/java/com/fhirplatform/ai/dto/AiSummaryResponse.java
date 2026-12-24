@@ -1,5 +1,7 @@
 package com.fhirplatform.ai.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fhirplatform.ai.LlmGenerationResult;
 import com.fhirplatform.ai.PatientContext.SourceReference;
 
 import java.time.Instant;
@@ -19,6 +21,9 @@ public class AiSummaryResponse {
     private boolean grounded;
     private String disclaimer;
     private Instant generatedAt;
+
+    @JsonIgnore
+    private LlmGenerationResult generationMetrics;
 
     public AiSummaryResponse() {
         this.disclaimer = STANDARD_DISCLAIMER;
@@ -79,4 +84,8 @@ public class AiSummaryResponse {
 
     public Instant getGeneratedAt() { return generatedAt; }
     public void setGeneratedAt(Instant generatedAt) { this.generatedAt = generatedAt; }
+
+    @JsonIgnore
+    public LlmGenerationResult getGenerationMetrics() { return generationMetrics; }
+    public void setGenerationMetrics(LlmGenerationResult generationMetrics) { this.generationMetrics = generationMetrics; }
 }

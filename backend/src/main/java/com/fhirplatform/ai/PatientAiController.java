@@ -1,5 +1,6 @@
 package com.fhirplatform.ai;
 
+import com.fhirplatform.ai.dto.AiAuditLogResponse;
 import com.fhirplatform.ai.dto.AiSummaryFeedbackRequest;
 import com.fhirplatform.ai.dto.AiSummaryFeedbackResponse;
 import com.fhirplatform.ai.dto.AiSummaryRequest;
@@ -49,8 +50,12 @@ public class PatientAiController {
 
         try {
             AiSummaryResponse response = patientAiService.generatePatientSummary(id, username, request);
-            AiAuditLog auditLog = aiAuditService.logAiAction(
-                    username, id, "GENERATE_SUMMARY", model, true, null, response.getSources());
+            AiAuditLog auditLog = response.getGenerationMetrics() != null
+                    ? aiAuditService.logAiAction(
+                            username, id, "GENERATE_SUMMARY", model, true, null,
+                            response.getSources(), response.getGenerationMetrics())
+                    : aiAuditService.logAiAction(
+                            username, id, "GENERATE_SUMMARY", model, true, null, response.getSources());
             if (auditLog != null) {
                 response.setAuditLogId(auditLog.getId());
             }
@@ -87,6 +92,17 @@ public class PatientAiController {
         String username = authentication != null ? authentication.getName() : "system";
         AiSummaryFeedbackResponse saved = patientAiService.recordFeedback(id, username, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(saved);
+    }
+
+    @GetMapping("/{id}/ai/audit-logs/{auditLogId}")
+    @PreAuthorize("hasAnyRole('STAFF', 'PROVIDER', 'ADMIN')")
+    @Operation(summary = "Get AI Summary Audit Metadata", description = "Returns metadata-only token count, duration, and truncation metrics for a summary audit record (never exposes PHI).")
+    public ResponseEntity<AiAuditLogResponse> getAuditLogMetadata(
+            @PathVariable UUID id,
+            @PathVariable UUID auditLogId,
+            Authentication authentication) {
+        String username = authentication != null ? authentication.getName() : "system";
+        return ResponseEntity.ok(patientAiService.getAuditLogMetadata(id, username, auditLogId));
     }
 
     record ApiError(String message) {}

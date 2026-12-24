@@ -43,4 +43,29 @@ class OllamaLlmProviderTest {
         assertThat(options.get("temperature")).isEqualTo(0.1);
         assertThat(options.get("num_ctx")).isEqualTo(8192);
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void generateExtractsOllamaTokenAndDurationMetrics() {
+        RestTemplate restTemplate = mock(RestTemplate.class);
+        Map<String, Object> ollamaBody = Map.of(
+                "response", "- Blood pressure is 120/80 mmHg [Observation/1].",
+                "prompt_eval_count", 1842,
+                "eval_count", 215,
+                "total_duration", 12_345_000_000L
+        );
+        when(restTemplate.postForEntity(eq("http://localhost:11434/api/generate"), any(HttpEntity.class), eq(Map.class)))
+                .thenReturn(ResponseEntity.ok(ollamaBody));
+
+        OllamaLlmProvider provider = new OllamaLlmProvider(
+                restTemplate, "http://localhost:11434", "llama3.1:8b", 0.1, 8192);
+
+        LlmGenerationResult result = provider.generate("clinical prompt");
+
+        assertThat(result.text()).isEqualTo("- Blood pressure is 120/80 mmHg [Observation/1].");
+        assertThat(result.promptEvalCount()).isEqualTo(1842);
+        assertThat(result.evalCount()).isEqualTo(215);
+        assertThat(result.durationMs()).isEqualTo(12_345L);
+        assertThat(result.numCtx()).isEqualTo(8192);
+    }
 }

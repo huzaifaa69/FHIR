@@ -1,5 +1,7 @@
 package com.fhirplatform.patient;
 
+import com.fhirplatform.ai.AiAuditLog;
+import com.fhirplatform.ai.AiAuditLogRepository;
 import com.fhirplatform.common.PostgresIntegrationTest;
 import com.fhirplatform.observation.Observation;
 import com.fhirplatform.observation.ObservationRepository;
@@ -19,6 +21,9 @@ class PatientRepositoryIntegrationTest extends PostgresIntegrationTest {
 
     @Autowired
     private ObservationRepository observationRepository;
+
+    @Autowired
+    private AiAuditLogRepository aiAuditLogRepository;
 
     @Test
     void testSaveAndRetrievePatientInPostgres() {
@@ -53,5 +58,30 @@ class PatientRepositoryIntegrationTest extends PostgresIntegrationTest {
         Optional<Observation> retrieved = observationRepository.findByFhirId("pg-long-obs-1");
         assertThat(retrieved).isPresent();
         assertThat(retrieved.get().getValue()).isEqualTo(longSurveyValue);
+    }
+
+    @Test
+    void testSaveAndRetrieveAiAuditMetricsInPostgres() {
+        Patient patient = patientRepository.save(
+                new Patient("test-fhir-audit-metrics", "Audit", "Patient", LocalDate.of(1975, 3, 10), "male")
+        );
+
+        AiAuditLog entry = new AiAuditLog(
+                "provider@demo.com", patient.getId(), "GENERATE_SUMMARY", "llama3.1:8b", true, null, "Patient/test-fhir-audit-metrics"
+        );
+        entry.setPromptEvalCount(8192);
+        entry.setEvalCount(240);
+        entry.setDurationMs(54_321L);
+        entry.setNumCtx(8192);
+        entry.setPromptTruncated(true);
+
+        AiAuditLog saved = aiAuditLogRepository.save(entry);
+        AiAuditLog reloaded = aiAuditLogRepository.findById(saved.getId()).orElseThrow();
+
+        assertThat(reloaded.getPromptEvalCount()).isEqualTo(8192);
+        assertThat(reloaded.getEvalCount()).isEqualTo(240);
+        assertThat(reloaded.getDurationMs()).isEqualTo(54_321L);
+        assertThat(reloaded.getNumCtx()).isEqualTo(8192);
+        assertThat(reloaded.getPromptTruncated()).isTrue();
     }
 }

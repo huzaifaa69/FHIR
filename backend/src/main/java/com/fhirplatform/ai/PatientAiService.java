@@ -75,8 +75,9 @@ public class PatientAiService {
         String userQuestion = request != null ? request.getQuestion() : null;
         PatientContext context = contextBuilder.buildContext(patient, observations, encounters, medications, userQuestion);
 
-        // 6. Generate Text
-        String llmResponse = llmProvider.generateText(context.promptText());
+        // 6. Generate Text (and capture token/latency metadata when available)
+        LlmGenerationResult generation = llmProvider.generate(context.promptText());
+        String llmResponse = generation != null ? generation.text() : llmProvider.generateText(context.promptText());
 
         // 7. Parse statements and bind ONLY to backend-authoritative source references
         List<SummaryStatement> statements = statementParser.parse(llmResponse, context.sourceReferences());
@@ -84,7 +85,7 @@ public class PatientAiService {
                 ? AiSummaryStatementParser.NOT_IN_RECORD
                 : (llmResponse != null ? llmResponse.trim() : AiSummaryStatementParser.NOT_IN_RECORD);
 
-        return new AiSummaryResponse(
+        AiSummaryResponse response = new AiSummaryResponse(
                 null,
                 patientId,
                 summaryText,
@@ -95,6 +96,20 @@ public class PatientAiService {
                 AiSummaryResponse.STANDARD_DISCLAIMER,
                 Instant.now()
         );
+        response.setGenerationMetrics(generation);
+        return response;
+    }
+
+    @Transactional(readOnly = true)
+    public AiAuditLogResponse getAuditLogMetadata(UUID patientId, String username, UUID auditLogId) {
+        authorizationService.checkAccess(username, patientId);
+
+        AiAuditLog logEntry = auditLogRepository.findById(auditLogId)
+                .orElseThrow(() -> new ResourceNotFoundException("Audit record not found"));
+        if (!patientId.equals(logEntry.getPatientId())) {
+            throw new ResourceNotFoundException("Audit record not found");
+        }
+        return AiAuditLogResponse.fromEntity(logEntry);
     }
 
     @Transactional

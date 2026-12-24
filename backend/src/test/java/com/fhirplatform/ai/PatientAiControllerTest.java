@@ -1,6 +1,7 @@
 package com.fhirplatform.ai;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fhirplatform.ai.dto.AiAuditLogResponse;
 import com.fhirplatform.ai.dto.AiSummaryRequest;
 import com.fhirplatform.ai.dto.AiSummaryResponse;
 import com.fhirplatform.security.jwt.JwtTokenProvider;
@@ -14,11 +15,13 @@ import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.time.Instant;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -83,5 +86,24 @@ public class PatientAiControllerTest {
                 .content(objectMapper.writeValueAsString(new AiSummaryRequest())))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.summary").value("Generated Summary"));
+    }
+
+    @Test
+    @WithMockUser(username = "doctor@demo.com", roles = {"PROVIDER"})
+    void testGetAuditLogMetadataReturnsTokenAndDurationMetrics() throws Exception {
+        UUID patientId = UUID.randomUUID();
+        UUID auditId = UUID.randomUUID();
+        AiAuditLogResponse meta = new AiAuditLogResponse(
+                auditId, patientId, "llama3.1:8b", true, 2450, 310, 62_400L, 8192, false, Instant.now());
+        when(patientAiService.getAuditLogMetadata(patientId, "doctor@demo.com", auditId))
+                .thenReturn(meta);
+
+        mockMvc.perform(get("/api/patients/{id}/ai/audit-logs/{auditLogId}", patientId, auditId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.promptEvalCount").value(2450))
+                .andExpect(jsonPath("$.evalCount").value(310))
+                .andExpect(jsonPath("$.durationMs").value(62400))
+                .andExpect(jsonPath("$.numCtx").value(8192))
+                .andExpect(jsonPath("$.promptTruncated").value(false));
     }
 }
