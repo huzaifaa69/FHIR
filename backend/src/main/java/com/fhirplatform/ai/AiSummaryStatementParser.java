@@ -20,6 +20,10 @@ import java.util.regex.Pattern;
 public class AiSummaryStatementParser {
 
     public static final String NOT_IN_RECORD = "Not in the record";
+    public static final String RECORD_COUNTS_TYPE = "System";
+    public static final String RECORD_COUNTS_ID = "RECORD COUNTS";
+    public static final SourceReference RECORD_COUNTS_SOURCE =
+            new SourceReference(RECORD_COUNTS_TYPE, RECORD_COUNTS_ID, null);
 
     private static final Pattern BRACKET_CITATION = Pattern.compile("\\[([^\\]]+)]");
     private static final Pattern LEADING_BULLET = Pattern.compile("^\\s*(?:[-*•]|\\d+[.)])\\s+");
@@ -77,6 +81,7 @@ public class AiSummaryStatementParser {
             // 1. Extract and validate bracketed citations FIRST
             List<SourceReference> matchedSources = new ArrayList<>();
             Set<String> seenKeys = new HashSet<>();
+            boolean strippedCitation = false;
 
             Matcher matcher = BRACKET_CITATION.matcher(line);
             StringBuilder cleaned = new StringBuilder();
@@ -92,16 +97,18 @@ public class AiSummaryStatementParser {
                     }
                     // Strip validated citation brackets from display text (sources are rendered cleanly as tags)
                     matcher.appendReplacement(cleaned, "");
+                    strippedCitation = true;
                 } else if (looksLikeCitationAttempt(bracketContent)) {
                     // Strip unverified/hallucinated citation tags so the LLM cannot invent fake source IDs
                     matcher.appendReplacement(cleaned, "");
+                    strippedCitation = true;
                 } else {
                     matcher.appendReplacement(cleaned, Matcher.quoteReplacement(matcher.group(0)));
                 }
             }
             matcher.appendTail(cleaned);
 
-            String statementText = cleanStatementText(cleaned.toString());
+            String statementText = cleanStatementText(cleaned.toString(), strippedCitation);
 
             // Drop statements left empty or punctuation-only after cleaning
             if (statementText.isBlank() || !HAS_ALPHANUMERIC.matcher(statementText).find()) {
@@ -134,7 +141,7 @@ public class AiSummaryStatementParser {
         return List.copyOf(statements);
     }
 
-    private String cleanStatementText(String text) {
+    private String cleanStatementText(String text, boolean stripTrailingColon) {
         String result = text.trim();
         String previous;
         do {
@@ -142,13 +149,14 @@ public class AiSummaryStatementParser {
             result = result
                     .replaceAll("\\s{2,}", " ")
                     .replaceAll("\\s+([.,;:!?])", "$1")
-                    // Collapse repeated commas/semicolons left behind by stripped citations (e.g. ",,,")
+                    // Collapse repeated commas/semicolons/colons left behind by stripped citations (e.g. ",,,")
                     .replaceAll(",(?:\\s*,)+", ",")
                     .replaceAll(";(?:\\s*;)+", ";")
-                    // Remove commas/semicolons directly before terminal punctuation (e.g. ",." -> ".")
-                    .replaceAll("[,;]+\\s*([.!?])", "$1")
-                    // Remove trailing commas/semicolons when no terminal punctuation follows
-                    .replaceAll("[,;]+\\s*$", "")
+                    .replaceAll(":(?:\\s*:)+", ":")
+                    // Remove commas/semicolons/colons directly before terminal punctuation (e.g. ",." or ":." -> ".")
+                    .replaceAll("[,;:]+\\s*([.!?])", "$1")
+                    // Remove trailing commas/semicolons (and trailing colon left after citation stripping)
+                    .replaceAll(stripTrailingColon ? "[,;:]+\\s*$" : "[,;]+\\s*$", "")
                     .trim();
 
             // Strip trailing dangling conjunctions ("and", "and.", "or.", "to.") left by stripped citations
@@ -189,8 +197,13 @@ public class AiSummaryStatementParser {
         List<SourceReference> found = new ArrayList<>();
         String[] parts = bracketContent.split("[,;]");
         for (String part : parts) {
-            // Handle formats like "Observation/mock-obs-1 | 2024-05-01" or "Observation: mock-obs-1"
+            // Handle formats like "Observation/mock-obs-1 | 2024-05-01", "Observation: mock-obs-1", or "RECORD COUNTS"
             String head = part.split("\\|")[0].trim();
+            String lowerHead = head.replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+            if ("record counts".equals(lowerHead) || "system/record counts".equals(lowerHead)) {
+                found.add(RECORD_COUNTS_SOURCE);
+                continue;
+            }
             String normalized = head.replaceAll("\\s*:\\s*", "/").toLowerCase(Locale.ROOT);
             SourceReference ref = lookup.get(normalized);
             if (ref == null) {

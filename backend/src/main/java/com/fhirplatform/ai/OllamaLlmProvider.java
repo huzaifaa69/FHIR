@@ -2,6 +2,7 @@ package com.fhirplatform.ai;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.*;
@@ -15,6 +16,8 @@ import java.util.Map;
 @ConditionalOnProperty(name = "ai.provider", havingValue = "ollama", matchIfMissing = true)
 public class OllamaLlmProvider implements LlmProvider {
 
+    public static final int DEFAULT_NUM_PREDICT = 700;
+
     private static final Logger log = LoggerFactory.getLogger(OllamaLlmProvider.class);
 
     private final RestTemplate restTemplate;
@@ -22,18 +25,31 @@ public class OllamaLlmProvider implements LlmProvider {
     private final String model;
     private final double temperature;
     private final int numCtx;
+    private final int numPredict;
 
+    @Autowired
     public OllamaLlmProvider(
             RestTemplate restTemplate,
             @Value("${ollama.base-url:http://localhost:11434}") String baseUrl,
             @Value("${ollama.model:llama3.1:8b}") String model,
             @Value("${ollama.temperature:0.1}") double temperature,
-            @Value("${ollama.num-ctx:8192}") int numCtx) {
+            @Value("${ollama.num-ctx:8192}") int numCtx,
+            @Value("${ollama.num-predict:700}") int numPredict) {
         this.restTemplate = restTemplate;
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.model = model;
         this.temperature = temperature;
         this.numCtx = numCtx;
+        this.numPredict = numPredict;
+    }
+
+    public OllamaLlmProvider(
+            RestTemplate restTemplate,
+            String baseUrl,
+            String model,
+            double temperature,
+            int numCtx) {
+        this(restTemplate, baseUrl, model, temperature, numCtx, DEFAULT_NUM_PREDICT);
     }
 
     @Override
@@ -51,7 +67,8 @@ public class OllamaLlmProvider implements LlmProvider {
                 "stream", false,
                 "options", Map.of(
                         "temperature", temperature,
-                        "num_ctx", numCtx
+                        "num_ctx", numCtx,
+                        "num_predict", numPredict
                 )
         );
 

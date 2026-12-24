@@ -149,4 +149,62 @@ class AiSummaryStatementParserTest {
         assertThat(result.get(3).text()).isEqualTo("The patient had visits");
         assertThat(result.get(3).sources()).containsExactly(enc1, enc2);
     }
+
+    @Test
+    void treatsRecordCountsTagAsValidVerifiedSystemSource() {
+        SourceReference enc1 = new SourceReference("Encounter", "enc-1", "2026-05-01");
+        List<SourceReference> allowed = List.of(enc1);
+
+        String raw = """
+                - The patient has had 20 shown encounters of 35 total [RECORD COUNTS].
+                - Total observations shown: 20 of 261: [record counts].
+                - Most recent ambulatory visit on 2026-05-01 among 35 total encounters [Encounter/enc-1] [RECORD COUNTS].
+                """;
+
+        List<SummaryStatement> result = parser.parse(raw, allowed);
+
+        assertThat(result).hasSize(3);
+
+        assertThat(result.get(0).text()).isEqualTo("The patient has had 20 shown encounters of 35 total.");
+        assertThat(result.get(0).verified()).isTrue();
+        assertThat(result.get(0).sources()).containsExactly(AiSummaryStatementParser.RECORD_COUNTS_SOURCE);
+
+        assertThat(result.get(1).text()).isEqualTo("Total observations shown: 20 of 261.");
+        assertThat(result.get(1).verified()).isTrue();
+        assertThat(result.get(1).sources()).containsExactly(AiSummaryStatementParser.RECORD_COUNTS_SOURCE);
+
+        assertThat(result.get(2).text()).isEqualTo("Most recent ambulatory visit on 2026-05-01 among 35 total encounters.");
+        assertThat(result.get(2).verified()).isTrue();
+        assertThat(result.get(2).sources()).containsExactly(enc1, AiSummaryStatementParser.RECORD_COUNTS_SOURCE);
+    }
+
+    @Test
+    void cleansColonArtifactsLeftAfterCitationStripping() {
+        SourceReference hrObs = new SourceReference("Observation", "7269", "2026-05-01");
+        SourceReference surveyObs = new SourceReference("Observation", "7280", "2026-05-01");
+        List<SourceReference> allowed = List.of(hrObs, surveyObs);
+
+        String raw = """
+                - The patient's heart rate is 76 /min: [Observation/7269].
+                - The patient's heart rate is 76 /min: [Observation/7269]
+                - Heart rate 76 /min:. [Observation/7269]
+                - Heart rate 76 /min: . [Observation/7269]
+                - Are you a refugee: No [Observation/7280].
+                """;
+
+        List<SummaryStatement> result = parser.parse(raw, allowed);
+
+        assertThat(result).hasSize(5);
+        assertThat(result.get(0).text()).isEqualTo("The patient's heart rate is 76 /min.");
+        assertThat(result.get(0).sources()).containsExactly(hrObs);
+        assertThat(result.get(0).verified()).isTrue();
+
+        assertThat(result.get(1).text()).isEqualTo("The patient's heart rate is 76 /min");
+        assertThat(result.get(1).sources()).containsExactly(hrObs);
+        assertThat(result.get(1).verified()).isTrue();
+
+        assertThat(result.get(2).text()).isEqualTo("Heart rate 76 /min.");
+        assertThat(result.get(3).text()).isEqualTo("Heart rate 76 /min.");
+        assertThat(result.get(4).text()).isEqualTo("Are you a refugee: No.");
+    }
 }

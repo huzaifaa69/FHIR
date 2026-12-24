@@ -196,5 +196,25 @@ class PatientContextBuilderTest {
 
         // Rule (e): no clinical value interpretation or unstated medication indication
         assertThat(prompt).contains("State values and units exactly as recorded. Never describe a value as normal, abnormal, high, low or elevated. Never say why a medication was prescribed unless the record states a reason.");
+
+        // Short summary cap, ordering, survey quoting format, and yes/no exactness
+        assertThat(prompt).contains("SHORT summary of at most 12 statements in total");
+        assertThat(prompt).contains("Do NOT list every record.");
+        assertThat(prompt).contains("Active medications (one statement)");
+        assertThat(prompt).contains("Recent visits and counts (one or two statements)");
+        assertThat(prompt).contains("Key recent measurements (up to five statements)");
+        assertThat(prompt).contains("Social/screening survey results (at most three statements; never one statement per survey question; when quoting, use the exact form \"<question>: <answer>\")");
+        assertThat(prompt).contains("Copy yes/no answers exactly. If the record says 'No' do not write that the event happened.");
+        assertThat(prompt).contains("[RECORD COUNTS]");
+
+        // Verify exact section order in the prompt
+        int medIdx = prompt.indexOf("Active medications");
+        int visitIdx = prompt.indexOf("Recent visits and counts");
+        int measIdx = prompt.indexOf("Key recent measurements");
+        int surveyIdx = prompt.indexOf("Social/screening survey results");
+        assertThat(medIdx).isGreaterThan(-1);
+        assertThat(visitIdx).isGreaterThan(medIdx);
+        assertThat(measIdx).isGreaterThan(visitIdx);
+        assertThat(surveyIdx).isGreaterThan(measIdx);
     }
 }

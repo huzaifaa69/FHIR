@@ -10,7 +10,17 @@ interface AiSummaryPanelProps {
 
 const DEFAULT_DISCLAIMER = 'AI-generated summary. Verify against the source records.';
 
+function isSystemCountSource(source: AiSourceReference): boolean {
+  return (
+    source.resourceType?.toLowerCase() === 'system' &&
+    source.resourceId?.toUpperCase() === 'RECORD COUNTS'
+  );
+}
+
 function formatSourceLabel(source: AiSourceReference): string {
+  if (isSystemCountSource(source)) {
+    return 'System count';
+  }
   const base = `${source.resourceType}/${source.resourceId}`;
   return source.date ? `${base} (${source.date})` : base;
 }
@@ -158,16 +168,23 @@ const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
                     </Box>
                     {stmt.sources && stmt.sources.length > 0 && (
                       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 0.5 }}>
-                        {stmt.sources.map((src, sIdx) => (
-                          <Chip
-                            key={sIdx}
-                            label={formatSourceLabel(src)}
-                            size="small"
-                            color="primary"
-                            variant="outlined"
-                            sx={{ bgcolor: 'white', fontFamily: 'monospace', fontSize: '0.72rem' }}
-                          />
-                        ))}
+                        {stmt.sources.map((src, sIdx) => {
+                          const isSystemCount = isSystemCountSource(src);
+                          return (
+                            <Chip
+                              key={sIdx}
+                              label={isSystemCount ? 'System count' : formatSourceLabel(src)}
+                              size="small"
+                              color={isSystemCount ? 'info' : 'primary'}
+                              variant="outlined"
+                              sx={
+                                isSystemCount
+                                  ? { bgcolor: 'white', fontSize: '0.72rem', fontWeight: 500 }
+                                  : { bgcolor: 'white', fontFamily: 'monospace', fontSize: '0.72rem' }
+                              }
+                            />
+                          );
+                        })}
                       </Box>
                     )}
                   </Box>

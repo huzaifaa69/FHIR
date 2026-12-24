@@ -88,6 +88,46 @@ describe('AiSummaryPanel', () => {
     });
   });
 
+  it('renders System count chip for RECORD COUNTS source without Unverified badge', async () => {
+    const mockResponse = {
+      data: {
+        auditLogId: 'audit-456',
+        patientId: mockPatientId,
+        summary: '- Encounters shown: 20 of 35 total [RECORD COUNTS].',
+        statements: [
+          {
+            text: 'Encounters shown: 20 of 35 total.',
+            sources: [{ resourceType: 'System', resourceId: 'RECORD COUNTS' }],
+            verified: true,
+          },
+          {
+            text: 'Heart rate is 76 /min.',
+            sources: [{ resourceType: 'Observation', resourceId: '7269', date: '2026-05-01' }],
+            verified: true,
+          },
+        ],
+        sources: [{ resourceType: 'Observation', resourceId: '7269', date: '2026-05-01' }],
+        generatedBy: 'Ollama (llama3.1:8b)',
+        grounded: true,
+        disclaimer: 'AI-generated summary. Verify against the source records.',
+        generatedAt: '2026-05-02T10:00:00Z',
+      },
+    };
+    (api.post as any).mockResolvedValueOnce(mockResponse);
+
+    render(<AiSummaryPanel patientId={mockPatientId} />);
+    fireEvent.click(screen.getByRole('button', { name: /Generate Summary/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Encounters shown: 20 of 35 total.')).toBeInTheDocument();
+      expect(screen.getByText('System count')).toBeInTheDocument();
+      expect(screen.getAllByText('Observation/7269 (2026-05-01)').length).toBeGreaterThanOrEqual(1);
+    });
+
+    expect(screen.queryByText(/System\/RECORD COUNTS/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Unverified')).not.toBeInTheDocument();
+  });
+
   it('displays error message on 503 unavailable', async () => {
     const mockError = { response: { status: 503, data: { error: 'Service Unavailable' } } };
     (api.post as any).mockRejectedValue(mockError);

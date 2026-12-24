@@ -42,6 +42,29 @@ class OllamaLlmProviderTest {
         assertThat(options).isNotNull();
         assertThat(options.get("temperature")).isEqualTo(0.1);
         assertThat(options.get("num_ctx")).isEqualTo(8192);
+        assertThat(options.get("num_predict")).isEqualTo(700);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void generateSendsConfiguredNumPredictOption() {
+        RestTemplate restTemplate = mock(RestTemplate.class);
+        when(restTemplate.postForEntity(eq("http://localhost:11434/api/generate"), any(HttpEntity.class), eq(Map.class)))
+                .thenReturn(ResponseEntity.ok(Map.of("response", "Capped summary")));
+
+        OllamaLlmProvider provider = new OllamaLlmProvider(
+                restTemplate, "http://localhost:11434", "llama3.1:8b", 0.1, 8192, 512);
+
+        LlmGenerationResult result = provider.generate("short prompt");
+
+        assertThat(result.text()).isEqualTo("Capped summary");
+
+        ArgumentCaptor<HttpEntity<Map<String, Object>>> captor = ArgumentCaptor.forClass(HttpEntity.class);
+        verify(restTemplate).postForEntity(eq("http://localhost:11434/api/generate"), captor.capture(), eq(Map.class));
+
+        Map<String, Object> options = (Map<String, Object>) captor.getValue().getBody().get("options");
+        assertThat(options).isNotNull();
+        assertThat(options.get("num_predict")).isEqualTo(512);
     }
 
     @Test
