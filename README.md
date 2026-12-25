@@ -8,8 +8,8 @@ The FHIR Patient Insights Platform is a healthcare interoperability project demo
 - **Clinical Dashboard**: React/TypeScript UI displaying a prominent top allergy banner (`"No allergy information recorded"` when empty), patient demographics, encounters, vitals & labs, medications (with verbatim dosage text), conditions, allergies, appointments, and grounded AI summaries.
 - **Database-Backed Patient-Level Access Control**: `ADMIN` can access all patients; `STAFF` and `PROVIDER` can access only patients explicitly assigned to them in `user_patient_assignments`; newly self-registered `USER` accounts have no clinical access until upgraded by an `ADMIN`.
 - **Admin Management Endpoints**: `ADMIN`-only APIs to assign/unassign patients to users and update user roles.
-- **Grounded AI Summarization & Pilot Feedback**: Local Ollama summarization enclosed in `<PatientRecords>` delimiters (allergies first, active conditions, verbatim medication dosages, deterministic `[RECORD COUNTS]`, ≤12 statements, `num_predict=700`), per-statement source citations validated strictly against backend records, `"Not in the record"` / `"No allergy information recorded"` fallbacks, unverified-statement flagging, visible clinical disclaimer, non-PHI audit logging with token/latency telemetry, and clinician accurate/inaccurate feedback persistence.
-- **Automated Testing & CI/CD**: 100 backend tests (96 unit/integration tests + 4 PostgreSQL Testcontainers integration tests) with JaCoCo coverage and 13 frontend Vitest tests configured in GitHub Actions (`.github/workflows/ci.yml`).
+- **Grounded AI Summarization, Async Cache & Pilot Feedback**: Local Ollama summarization enclosed in `<PatientRecords>` delimiters (allergies first, active conditions, verbatim medication dosages, deterministic `[RECORD COUNTS]`, ≤12 statements, `num_predict=700`), single-worker async queue with SHA-256 `records_hash` caching (`ai_summary_cache`), 3-second polling UI with elapsed timer & `Regenerate`, admin cache prewarm (`POST /api/admin/ai/summaries/prewarm`), per-statement source citations validated strictly against backend records, `"Not in the record"` / `"No allergy information recorded"` fallbacks, unverified-statement flagging, visible clinical disclaimer, non-PHI audit logging with token/latency telemetry, and clinician accurate/inaccurate feedback persistence.
+- **Automated Testing & CI/CD**: 107 backend tests (102 unit/integration tests + 5 PostgreSQL Testcontainers integration tests) with JaCoCo coverage and 12 frontend Vitest tests configured in GitHub Actions (`.github/workflows/ci.yml`).
 - **Containerized Deployment Config**: Multi-stage Dockerfiles, `docker-compose.yml` (plus an optional `testdata` profile running HAPI FHIR R4), and Nginx reverse proxy configuration.
 
 ## Architecture Diagram
@@ -40,7 +40,7 @@ flowchart TD
 | Technology | Purpose |
 |------------|---------|
 | **Java 21 / Spring Boot 3.3** | Backend REST API, Spring Security, JPA, Actuator |
-| **PostgreSQL 15 / Flyway (`V1`–`V11`)** | Production relational database and schema migrations |
+| **PostgreSQL 15 / Flyway (`V1`–`V12`)** | Production relational database and schema migrations |
 | **H2 Database** | In-memory database for `dev` and unit/MockMvc `test` profiles |
 | **HAPI FHIR R4** | FHIR R4 resource parsing, validation, and client adapter |
 | **Ollama (`llama3.1:8b`)** | Local, privacy-preserving LLM for grounded summarization |
@@ -63,7 +63,7 @@ flowchart TD
 - [docs/SECURITY.md](docs/SECURITY.md) — Authentication, RBAC, patient-level ACL, secrets, and AI guardrails
 - [docs/API.md](docs/API.md) — REST API reference (OpenAPI/Swagger UI available at `/swagger-ui.html`)
 - [docs/AI.md](docs/AI.md) — Grounded summarization pipeline, `<PatientRecords>` fencing, citations, and feedback
-- [docs/DATABASE.md](docs/DATABASE.md) — Flyway migrations (`V1`–`V11`) and entity-relationship diagram
+- [docs/DATABASE.md](docs/DATABASE.md) — Flyway migrations (`V1`–`V12`) and entity-relationship diagram
 - [docs/RESUME_PROJECT.md](docs/RESUME_PROJECT.md) — Accurate project summary and technical talking points
 
 ## Local Quick Start (`dev` Profile)

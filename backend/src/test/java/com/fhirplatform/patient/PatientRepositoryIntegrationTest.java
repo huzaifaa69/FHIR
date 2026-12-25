@@ -2,6 +2,8 @@ package com.fhirplatform.patient;
 
 import com.fhirplatform.ai.AiAuditLog;
 import com.fhirplatform.ai.AiAuditLogRepository;
+import com.fhirplatform.ai.AiSummaryCache;
+import com.fhirplatform.ai.AiSummaryCacheRepository;
 import com.fhirplatform.allergy.Allergy;
 import com.fhirplatform.allergy.AllergyRepository;
 import com.fhirplatform.common.PostgresIntegrationTest;
@@ -34,6 +36,9 @@ class PatientRepositoryIntegrationTest extends PostgresIntegrationTest {
 
     @Autowired
     private AllergyRepository allergyRepository;
+
+    @Autowired
+    private AiSummaryCacheRepository aiSummaryCacheRepository;
 
     @Test
     void testSaveAndRetrievePatientInPostgres() {
@@ -121,5 +126,24 @@ class PatientRepositoryIntegrationTest extends PostgresIntegrationTest {
         assertThat(reloadedCond.getClinicalStatus()).isEqualTo("active");
         assertThat(reloadedAllergy.getSubstanceDisplay()).isEqualTo("Penicillin");
         assertThat(reloadedAllergy.getReactionText()).isEqualTo(longAllergyReaction);
+    }
+
+    @Test
+    void testSaveAndRetrieveAiSummaryCacheInPostgres() {
+        Patient patient = patientRepository.save(
+                new Patient("test-fhir-cache", "Cached", "Patient", LocalDate.of(1968, 4, 14), "male")
+        );
+        AiAuditLog audit = aiAuditLogRepository.save(new AiAuditLog(
+                "provider@demo.com", patient.getId(), "GENERATE_SUMMARY", "llama3.1:8b", true, null, "Patient/test-fhir-cache"
+        ));
+
+        String hash = "a".repeat(64);
+        String json = "{\"summary\":\"Cached summary text\",\"cached\":true}";
+        aiSummaryCacheRepository.save(new AiSummaryCache(patient, hash, json, audit.getId(), Instant.now()));
+
+        AiSummaryCache reloaded = aiSummaryCacheRepository.findByPatientId(patient.getId()).orElseThrow();
+        assertThat(reloaded.getRecordsHash()).isEqualTo(hash);
+        assertThat(reloaded.getSummaryJson()).isEqualTo(json);
+        assertThat(reloaded.getAuditLogId()).isEqualTo(audit.getId());
     }
 }

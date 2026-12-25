@@ -16,6 +16,7 @@ PostgreSQL 15 is the production relational database, managed with **Flyway** mig
 | `V9__widen_observation_value_to_text.sql` | Widens `observations.obs_value` from `VARCHAR(255)` to `TEXT` so full survey answers are stored without truncation |
 | `V10__add_ai_audit_metrics.sql` | Adds nullable prompt size, token, latency, and truncation metadata columns to `ai_audit_logs` |
 | `V11__create_conditions_and_allergies.sql` | Creates `conditions` and `allergies` tables with `TEXT` free-text columns (`display`, `substance_display`, `reaction_text`) |
+| `V12__create_ai_summary_cache.sql` | Creates `ai_summary_cache` (`patient_id` unique FK with `ON DELETE CASCADE`, `records_hash`, `summary_json TEXT`, `audit_log_id`, `created_at`) |
 
 ## Entity-Relationship Diagram
 
@@ -34,6 +35,7 @@ erDiagram
     patients ||--o{ medications : has
     patients ||--o{ conditions : has
     patients ||--o{ allergies : has
+    patients ||--o| ai_summary_cache : caches_summary
     patients ||--o{ ai_summary_feedback : evaluated_for
     ai_audit_logs ||--o{ ai_summary_feedback : rated_by
 
@@ -164,6 +166,15 @@ erDiagram
         uuid patient_id FK
         varchar user_email
         boolean accurate
+        timestamptz created_at
+    }
+
+    ai_summary_cache {
+        uuid id PK
+        uuid patient_id FK
+        varchar records_hash
+        text summary_json
+        uuid audit_log_id FK
         timestamptz created_at
     }
 ```

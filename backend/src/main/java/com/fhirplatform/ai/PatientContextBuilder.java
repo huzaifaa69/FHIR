@@ -111,23 +111,28 @@ public class PatientContextBuilder {
                 .toList();
 
         List<Observation> recentObservations = safeObservations.stream()
-                .sorted(Comparator.comparing(Observation::getEffectiveTime, Comparator.nullsLast(Comparator.reverseOrder())))
+                .sorted(Comparator.comparing(Observation::getEffectiveTime, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(Observation::getFhirId, Comparator.nullsLast(Comparator.naturalOrder())))
                 .limit(maxRecordsPerType)
                 .toList();
         List<Encounter> recentEncounters = safeEncounters.stream()
-                .sorted(Comparator.comparing(Encounter::getStartTime, Comparator.nullsLast(Comparator.reverseOrder())))
+                .sorted(Comparator.comparing(Encounter::getStartTime, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(Encounter::getFhirId, Comparator.nullsLast(Comparator.naturalOrder())))
                 .limit(maxRecordsPerType)
                 .toList();
         List<Medication> recentMedications = safeMedications.stream()
-                .sorted(Comparator.comparing(Medication::getAuthoredOn, Comparator.nullsLast(Comparator.reverseOrder())))
+                .sorted(Comparator.comparing(Medication::getAuthoredOn, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(Medication::getFhirId, Comparator.nullsLast(Comparator.naturalOrder())))
                 .limit(maxRecordsPerType)
                 .toList();
         List<Condition> recentConditions = activeConditions.stream()
-                .sorted(Comparator.comparing(this::conditionSortDate, Comparator.nullsLast(Comparator.reverseOrder())))
+                .sorted(Comparator.comparing(this::conditionSortDate, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(Condition::getFhirId, Comparator.nullsLast(Comparator.naturalOrder())))
                 .limit(maxRecordsPerType)
                 .toList();
         List<Allergy> recentAllergies = activeAllergies.stream()
-                .sorted(Comparator.comparing(Allergy::getRecordedDate, Comparator.nullsLast(Comparator.reverseOrder())))
+                .sorted(Comparator.comparing(Allergy::getRecordedDate, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(Allergy::getFhirId, Comparator.nullsLast(Comparator.naturalOrder())))
                 .limit(maxRecordsPerType)
                 .toList();
 

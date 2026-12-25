@@ -21,6 +21,7 @@ public class AiSummaryResponse {
     private boolean grounded;
     private String disclaimer;
     private Instant generatedAt;
+    private boolean cached;
 
     @JsonIgnore
     private LlmGenerationResult generationMetrics;
@@ -84,6 +85,9 @@ public class AiSummaryResponse {
 
     public Instant getGeneratedAt() { return generatedAt; }
     public void setGeneratedAt(Instant generatedAt) { this.generatedAt = generatedAt; }
+
+    public boolean isCached() { return cached; }
+    public void setCached(boolean cached) { this.cached = cached; }
 
     @JsonIgnore
     public LlmGenerationResult getGenerationMetrics() { return generationMetrics; }

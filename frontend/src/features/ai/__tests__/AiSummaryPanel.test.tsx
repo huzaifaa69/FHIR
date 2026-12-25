@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import AiSummaryPanel from '../AiSummaryPanel';
 import api from '../../../api/axios';
 import { vi } from 'vitest';
@@ -9,61 +9,137 @@ describe('AiSummaryPanel', () => {
   const mockPatientId = 'test-patient-id';
 
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+    vi.useRealTimers();
+    // Default initial status check returns idle
+    (api.get as any).mockResolvedValue({ data: { status: 'idle', cached: false } });
   });
 
-  it('renders initial state with mandatory clinical disclaimer', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('renders initial state with mandatory clinical disclaimer', async () => {
     render(<AiSummaryPanel patientId={mockPatientId} />);
     expect(screen.getByText('AI Patient Summary')).toBeInTheDocument();
     expect(screen.getByText(/AI-generated summary\. Verify against the source records\./i)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(api.get).toHaveBeenCalledWith(`/api/patients/${mockPatientId}/ai/summary/status`);
+    });
   });
 
-  it('displays loading state during generation', async () => {
-    (api.post as any).mockImplementation(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  it('immediately displays cached summary on mount with From cache badge and Regenerate button', async () => {
+    (api.get as any).mockResolvedValueOnce({
+      data: {
+        status: 'ready',
+        cached: true,
+        generatedAt: '2026-05-02T10:00:00Z',
+        summary: {
+          auditLogId: 'audit-cached',
+          patientId: mockPatientId,
+          summary: '- Allergic to Penicillin [AllergyIntolerance/mock-allergy-1 | 2020-05-12].',
+          statements: [
+            {
+              text: 'Allergic to Penicillin.',
+              sources: [{ resourceType: 'AllergyIntolerance', resourceId: 'mock-allergy-1', date: '2020-05-12' }],
+              verified: true,
+            },
+          ],
+          sources: [{ resourceType: 'AllergyIntolerance', resourceId: 'mock-allergy-1', date: '2020-05-12' }],
+          generatedBy: 'Ollama (llama3.1:8b)',
+          grounded: true,
+          disclaimer: 'AI-generated summary. Verify against the source records.',
+          generatedAt: '2026-05-02T10:00:00Z',
+          cached: true,
+        },
+      },
+    });
+    (api.post as any).mockResolvedValueOnce({
+      data: { status: 'pending', cached: false, startedAt: new Date().toISOString() },
+    });
 
     render(<AiSummaryPanel patientId={mockPatientId} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Allergic to Penicillin.')).toBeInTheDocument();
+      expect(screen.getByText('From cache')).toBeInTheDocument();
+      expect(screen.getByText(/Generated at /i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Regenerate/i })).toBeInTheDocument();
+    });
+
+    // Clicking Regenerate clears cache via /start with regenerate=true
+    fireEvent.click(screen.getByRole('button', { name: /Regenerate/i }));
+    await waitFor(() => {
+      expect(api.post).toHaveBeenCalledWith(
+        `/api/patients/${mockPatientId}/ai/summary/start`,
+        { question: undefined, regenerate: true }
+      );
+      expect(screen.getByText(/Generating summary \(can take a few minutes on this computer\)\.\.\./i)).toBeInTheDocument();
+    });
+  });
+
+  it('starts async generation, shows elapsed timer while polling every 3s, and renders ready summary with feedback', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const nowIso = new Date().toISOString();
+
+    (api.get as any)
+      .mockResolvedValueOnce({ data: { status: 'idle', cached: false } }) // mount
+      .mockResolvedValueOnce({
+        data: {
+          status: 'ready',
+          cached: false,
+          generatedAt: '2026-05-02T10:05:00Z',
+          summary: {
+            auditLogId: 'audit-123',
+            patientId: mockPatientId,
+            summary: '- Blood pressure was 120 mmHg [Observation/mock-obs-1].',
+            statements: [
+              {
+                text: 'Blood pressure was 120 mmHg.',
+                sources: [{ resourceType: 'Observation', resourceId: 'mock-obs-1', date: '2024-05-01' }],
+                verified: true,
+              },
+              {
+                text: 'Patient appears generally stable.',
+                sources: [],
+                verified: false,
+              },
+              {
+                text: 'Not in the record',
+                sources: [],
+                verified: true,
+              },
+            ],
+            sources: [{ resourceType: 'Observation', resourceId: 'mock-obs-1', date: '2024-05-01' }],
+            generatedBy: 'Ollama (llama3.1:8b)',
+            grounded: true,
+            disclaimer: 'AI-generated summary. Verify against the source records.',
+            generatedAt: '2026-05-02T10:05:00Z',
+            cached: false,
+          },
+        },
+      });
+
+    (api.post as any)
+      .mockResolvedValueOnce({ data: { status: 'pending', cached: false, startedAt: nowIso } }) // /start
+      .mockResolvedValueOnce({ data: { id: 'fb-1', accurate: true } }); // /feedback
+
+    render(<AiSummaryPanel patientId={mockPatientId} />);
+    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(1));
+
     const generateBtn = screen.getByRole('button', { name: /Generate Summary/i });
     fireEvent.click(generateBtn);
 
-    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText(/Generating summary \(can take a few minutes on this computer\)\.\.\./i)).toBeInTheDocument();
+      expect(screen.getByText(/Elapsed:/i)).toBeInTheDocument();
+    });
     expect(generateBtn).toBeDisabled();
-  });
 
-  it('displays verified statements, Not in the record, unverified badge with tooltip, and submits accuracy feedback', async () => {
-    const mockResponse = {
-      data: {
-        auditLogId: 'audit-123',
-        patientId: mockPatientId,
-        summary: '- Blood pressure was 120 mmHg [Observation/mock-obs-1].',
-        statements: [
-          {
-            text: 'Blood pressure was 120 mmHg.',
-            sources: [{ resourceType: 'Observation', resourceId: 'mock-obs-1', date: '2024-05-01' }],
-            verified: true,
-          },
-          {
-            text: 'Patient appears generally stable.',
-            sources: [],
-            verified: false,
-          },
-          {
-            text: 'Not in the record',
-            sources: [],
-            verified: true,
-          },
-        ],
-        sources: [{ resourceType: 'Observation', resourceId: 'mock-obs-1', date: '2024-05-01' }],
-        generatedBy: 'Ollama (llama3.1:8b)',
-        grounded: true,
-        disclaimer: 'AI-generated summary. Verify against the source records.',
-        generatedAt: '2024-05-02T10:00:00Z',
-      },
-    };
-    (api.post as any).mockResolvedValueOnce(mockResponse);
-    (api.post as any).mockResolvedValueOnce({ data: { id: 'fb-1', accurate: true } });
-
-    render(<AiSummaryPanel patientId={mockPatientId} />);
-    fireEvent.click(screen.getByRole('button', { name: /Generate Summary/i }));
+    // Advance 3 seconds to trigger poll and flush async status response
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3100);
+    });
 
     await waitFor(() => {
       expect(screen.getByText('Blood pressure was 120 mmHg.')).toBeInTheDocument();
@@ -72,7 +148,7 @@ describe('AiSummaryPanel', () => {
       expect(screen.getAllByText('Observation/mock-obs-1 (2024-05-01)').length).toBeGreaterThanOrEqual(1);
     });
 
-    // Exactly one Unverified badge (for the uncited statement, NOT for verified or Not in the record)
+    // Exactly one Unverified badge (for the uncited statement)
     const unverifiedBadges = screen.getAllByText('Unverified');
     expect(unverifiedBadges).toHaveLength(1);
     expect(screen.getByLabelText('Unverified: No matching source record. Check manually.')).toBeInTheDocument();
@@ -88,94 +164,68 @@ describe('AiSummaryPanel', () => {
     });
   });
 
-  it('renders System count chip for RECORD COUNTS source without Unverified badge', async () => {
-    const mockResponse = {
+  it('renders System count, Condition, and AllergyIntolerance chips on cache-hit start', async () => {
+    (api.post as any).mockResolvedValueOnce({
       data: {
-        auditLogId: 'audit-456',
-        patientId: mockPatientId,
-        summary: '- Encounters shown: 20 of 35 total [RECORD COUNTS].',
-        statements: [
-          {
-            text: 'Encounters shown: 20 of 35 total.',
-            sources: [{ resourceType: 'System', resourceId: 'RECORD COUNTS' }],
-            verified: true,
-          },
-          {
-            text: 'Heart rate is 76 /min.',
-            sources: [{ resourceType: 'Observation', resourceId: '7269', date: '2026-05-01' }],
-            verified: true,
-          },
-        ],
-        sources: [{ resourceType: 'Observation', resourceId: '7269', date: '2026-05-01' }],
-        generatedBy: 'Ollama (llama3.1:8b)',
-        grounded: true,
-        disclaimer: 'AI-generated summary. Verify against the source records.',
-        generatedAt: '2026-05-02T10:00:00Z',
+        status: 'ready',
+        cached: true,
+        summary: {
+          auditLogId: 'audit-456',
+          patientId: mockPatientId,
+          summary: '- Encounters shown: 20 of 35 total [RECORD COUNTS].',
+          statements: [
+            {
+              text: 'Encounters shown: 20 of 35 total.',
+              sources: [{ resourceType: 'System', resourceId: 'RECORD COUNTS' }],
+              verified: true,
+            },
+            {
+              text: 'Allergic to Penicillin.',
+              sources: [{ resourceType: 'AllergyIntolerance', resourceId: 'mock-allergy-1', date: '2020-05-12' }],
+              verified: true,
+            },
+            {
+              text: 'Active condition: Essential hypertension.',
+              sources: [{ resourceType: 'Condition', resourceId: 'mock-condition-1', date: '2021-03-10' }],
+              verified: true,
+            },
+          ],
+          sources: [
+            { resourceType: 'AllergyIntolerance', resourceId: 'mock-allergy-1', date: '2020-05-12' },
+            { resourceType: 'Condition', resourceId: 'mock-condition-1', date: '2021-03-10' },
+          ],
+          generatedBy: 'Ollama (llama3.1:8b)',
+          grounded: true,
+          disclaimer: 'AI-generated summary. Verify against the source records.',
+          generatedAt: '2026-05-02T10:00:00Z',
+          cached: true,
+        },
       },
-    };
-    (api.post as any).mockResolvedValueOnce(mockResponse);
+    });
 
     render(<AiSummaryPanel patientId={mockPatientId} />);
+    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(1));
+
     fireEvent.click(screen.getByRole('button', { name: /Generate Summary/i }));
 
     await waitFor(() => {
-      expect(screen.getByText('Encounters shown: 20 of 35 total.')).toBeInTheDocument();
       expect(screen.getByText('System count')).toBeInTheDocument();
-      expect(screen.getAllByText('Observation/7269 (2026-05-01)').length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText('AllergyIntolerance/mock-allergy-1 (2020-05-12)').length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText('Condition/mock-condition-1 (2021-03-10)').length).toBeGreaterThanOrEqual(1);
+      expect(screen.getByText('From cache')).toBeInTheDocument();
     });
 
     expect(screen.queryByText(/System\/RECORD COUNTS/i)).not.toBeInTheDocument();
     expect(screen.queryByText('Unverified')).not.toBeInTheDocument();
   });
 
-  it('renders Condition and AllergyIntolerance citation chips', async () => {
-    const mockResponse = {
-      data: {
-        auditLogId: 'audit-789',
-        patientId: mockPatientId,
-        summary: '- Allergic to Penicillin [AllergyIntolerance/mock-allergy-1 | 2020-05-12].\n- Essential hypertension [Condition/mock-condition-1 | 2021-03-10].',
-        statements: [
-          {
-            text: 'Allergic to Penicillin.',
-            sources: [{ resourceType: 'AllergyIntolerance', resourceId: 'mock-allergy-1', date: '2020-05-12' }],
-            verified: true,
-          },
-          {
-            text: 'Active condition: Essential hypertension.',
-            sources: [{ resourceType: 'Condition', resourceId: 'mock-condition-1', date: '2021-03-10' }],
-            verified: true,
-          },
-        ],
-        sources: [
-          { resourceType: 'AllergyIntolerance', resourceId: 'mock-allergy-1', date: '2020-05-12' },
-          { resourceType: 'Condition', resourceId: 'mock-condition-1', date: '2021-03-10' },
-        ],
-        generatedBy: 'Ollama (llama3.1:8b)',
-        grounded: true,
-        disclaimer: 'AI-generated summary. Verify against the source records.',
-        generatedAt: '2026-05-02T10:00:00Z',
-      },
-    };
-    (api.post as any).mockResolvedValueOnce(mockResponse);
+  it('displays error message when generation fails or service returns 503', async () => {
+    (api.post as any).mockRejectedValueOnce({ response: { status: 503, data: { error: 'Service Unavailable' } } });
 
     render(<AiSummaryPanel patientId={mockPatientId} />);
+    await waitFor(() => expect(api.get).toHaveBeenCalledTimes(1));
+
     fireEvent.click(screen.getByRole('button', { name: /Generate Summary/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText('Allergic to Penicillin.')).toBeInTheDocument();
-      expect(screen.getByText('Active condition: Essential hypertension.')).toBeInTheDocument();
-      expect(screen.getAllByText('AllergyIntolerance/mock-allergy-1 (2020-05-12)').length).toBeGreaterThanOrEqual(1);
-      expect(screen.getAllByText('Condition/mock-condition-1 (2021-03-10)').length).toBeGreaterThanOrEqual(1);
-    });
-  });
-
-  it('displays error message on 503 unavailable', async () => {
-    const mockError = { response: { status: 503, data: { error: 'Service Unavailable' } } };
-    (api.post as any).mockRejectedValue(mockError);
-
-    render(<AiSummaryPanel patientId={mockPatientId} />);
-    const generateBtn = screen.getByRole('button', { name: /Generate Summary/i });
-    fireEvent.click(generateBtn);
 
     await waitFor(() => {
       expect(screen.getByText(/currently unavailable/i)).toBeInTheDocument();

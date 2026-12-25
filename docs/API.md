@@ -73,7 +73,21 @@ Requires role **`STAFF`**, **`PROVIDER`**, or **`ADMIN`** plus patient assignmen
 ## AI Insights (`/api/patients/{id}/ai`)
 Requires role **`STAFF`**, **`PROVIDER`**, or **`ADMIN`** plus patient assignment (or `ADMIN`).
 
+### `POST /api/patients/{id}/ai/summary/start`
+Starts asynchronous AI summary generation or immediately returns a cached summary when the current patient records match the cached `records_hash`.
+- **Request (optional)**: `{ "question": "...", "regenerate": false }` (`regenerate: true` clears the patient's cached summary and queues a fresh run)
+- **Response (`200 OK`, cache hit)**: `{ "status": "ready", "cached": true, "summary": { ..., "cached": true, "generatedAt": "..." }, "generatedAt": "..." }`
+- **Response (`202 Accepted`, queued on single worker thread)**: `{ "status": "pending", "cached": false, "startedAt": "..." }`
+- **Errors**: `403 Forbidden` (generic `"Access is denied"`), `404 Not Found`
+
+### `GET /api/patients/{id}/ai/summary/status`
+Polls background generation status or fetches a ready cached summary for the patient.
+- **Query (optional)**: `question`
+- **Response (`200 OK`)**: `{ "status": "pending" | "ready" | "failed" | "idle", "cached": true|false, "summary": ..., "error": ..., "startedAt": ..., "generatedAt": ... }`
+- **Errors**: `403 Forbidden`, `404 Not Found`
+
 ### `POST /api/patients/{id}/ai/summary`
+Synchronous grounded summary generation endpoint (preserved for direct API calls and tests).
 - **Request (optional)**: `{ "question": "Summarize recent observations" }`
 - **Response (`200 OK`)**:
   ```json
@@ -130,3 +144,9 @@ Changes a user's role (`USER`, `STAFF`, `PROVIDER`, `ADMIN`).
 - **Request**: `{ "role": "PROVIDER" }`
 - **Response (`200 OK`)**: Updated `UserDto`
 - **Errors**: `400 Bad Request` (unknown role, or attempting to demote the last remaining `ADMIN`), `404 Not Found`
+
+### `POST /api/admin/ai/summaries/prewarm` (`ADMIN` only)
+Queues background AI summary generation on the single-worker queue for all patients (or an explicit `patientIds` list) to pre-populate `ai_summary_cache`.
+- **Request (optional)**: `{ "patientIds": ["uuid-1"], "forceRegenerate": false }` (omit `patientIds` to prewarm all patients)
+- **Response (`202 Accepted`)**: `{ "queued": 6, "alreadyCached": 2, "notFound": 0, "totalRequested": 8, "queuedPatientIds": [...] }`
+- **Errors**: `403 Forbidden` for non-admin roles

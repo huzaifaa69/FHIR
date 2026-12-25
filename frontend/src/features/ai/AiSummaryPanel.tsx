@@ -1,14 +1,22 @@
-import React, { useState } from 'react';
-import { Box, Button, TextField, Typography, CircularProgress, Alert, Paper, Chip, Divider, Tooltip } from '@mui/material';
-import { Bot, FileText, ThumbsUp, ThumbsDown, AlertTriangle } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Box, Button, TextField, Typography, CircularProgress, Alert, Paper, Chip, Divider, Tooltip
+} from '@mui/material';
+import { Bot, FileText, ThumbsUp, ThumbsDown, AlertTriangle, RefreshCw, Clock } from 'lucide-react';
 import api from '../../api/axios';
-import type { AiSummaryResponse, AiSummaryRequest, AiSourceReference } from '../../types';
+import type {
+  AiSummaryResponse,
+  AiSummaryRequest,
+  AiSourceReference,
+  AiSummaryStatusResponse,
+} from '../../types';
 
 interface AiSummaryPanelProps {
   patientId: string;
 }
 
 const DEFAULT_DISCLAIMER = 'AI-generated summary. Verify against the source records.';
+const POLL_INTERVAL_MS = 3000;
 
 function isSystemCountSource(source: AiSourceReference): boolean {
   return (
@@ -25,24 +33,165 @@ function formatSourceLabel(source: AiSourceReference): string {
   return source.date ? `${base} (${source.date})` : base;
 }
 
+function formatElapsed(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  if (mins === 0) {
+    return `${secs}s`;
+  }
+  return `${mins}m ${String(secs).padStart(2, '0')}s`;
+}
+
 const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
   const [question, setQuestion] = useState('');
+  const [activeQuestion, setActiveQuestion] = useState<string | undefined>(undefined);
   const [summaryData, setSummaryData] = useState<AiSummaryResponse | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [starting, setStarting] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [startedAtMs, setStartedAtMs] = useState<number | null>(null);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [feedbackSubmitting, setFeedbackSubmitting] = useState(false);
   const [feedbackStatus, setFeedbackStatus] = useState<'accurate' | 'inaccurate' | null>(null);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
 
-  const handleGenerate = async () => {
-    setLoading(true);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const applyStatusResponse = (data: AiSummaryStatusResponse) => {
+    if (!mountedRef.current) return;
+
+    if (data.status === 'ready' && data.summary) {
+      const merged: AiSummaryResponse = {
+        ...data.summary,
+        cached: Boolean(data.cached || data.summary.cached),
+      };
+      setSummaryData(merged);
+      setPending(false);
+      setStartedAtMs(null);
+      setError(null);
+    } else if (data.status === 'pending') {
+      const parsedStart = data.startedAt ? Date.parse(data.startedAt) : Number.NaN;
+      const startMs = Number.isNaN(parsedStart) ? Date.now() : parsedStart;
+      setPending(true);
+      setStartedAtMs((prev) => prev ?? startMs);
+      setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startMs) / 1000)));
+      setError(null);
+    } else if (data.status === 'failed') {
+      setPending(false);
+      setStartedAtMs(null);
+      setError(data.error || 'AI summary generation failed. Please try again.');
+    } else {
+      setPending(false);
+      setStartedAtMs(null);
+    }
+  };
+
+  // Check status on mount / patient change so returning to the page shows ready summaries immediately
+  useEffect(() => {
+    let cancelled = false;
+    setSummaryData(null);
+    setPending(false);
+    setStartedAtMs(null);
+    setElapsedSeconds(0);
     setError(null);
     setFeedbackStatus(null);
     setFeedbackError(null);
+    setActiveQuestion(undefined);
+
+    const checkExisting = async () => {
+      try {
+        const res = await api.get<AiSummaryStatusResponse>(`/api/patients/${patientId}/ai/summary/status`);
+        if (!cancelled && res?.data) {
+          applyStatusResponse(res.data);
+        }
+      } catch {
+        // Ignore initial status check errors so user can still manually click Generate
+      }
+    };
+
+    checkExisting();
+    return () => {
+      cancelled = true;
+    };
+  }, [patientId]);
+
+  // Poll /status every 3 seconds while a summary job is pending
+  useEffect(() => {
+    if (!pending) return;
+
+    const poll = async () => {
+      try {
+        const querySuffix = activeQuestion
+          ? `?question=${encodeURIComponent(activeQuestion)}`
+          : '';
+        const res = await api.get<AiSummaryStatusResponse>(
+          `/api/patients/${patientId}/ai/summary/status${querySuffix}`
+        );
+        if (res?.data) {
+          applyStatusResponse(res.data);
+        }
+      } catch (err: any) {
+        if (!mountedRef.current) return;
+        setPending(false);
+        setStartedAtMs(null);
+        setError(err.response?.data?.message || 'Failed to check AI summary status.');
+      }
+    };
+
+    const intervalId = window.setInterval(poll, POLL_INTERVAL_MS);
+    return () => window.clearInterval(intervalId);
+  }, [pending, patientId, activeQuestion]);
+
+  // Tick elapsed-time counter every second while pending
+  useEffect(() => {
+    if (!pending || startedAtMs === null) return;
+
+    const tick = () => {
+      setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000)));
+    };
+    tick();
+    const timerId = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timerId);
+  }, [pending, startedAtMs]);
+
+  const handleStart = async (regenerate = false) => {
+    setStarting(true);
+    setError(null);
+    setFeedbackStatus(null);
+    setFeedbackError(null);
+    if (regenerate) {
+      setSummaryData(null);
+    }
+
+    const trimmedQuestion = question.trim() || undefined;
+    setActiveQuestion(trimmedQuestion);
+
     try {
-      const requestPayload: AiSummaryRequest = { question: question.trim() || undefined };
-      const response = await api.post<AiSummaryResponse>(`/api/patients/${patientId}/ai/summary`, requestPayload);
-      setSummaryData(response.data);
+      const requestPayload: AiSummaryRequest = {
+        question: trimmedQuestion,
+        ...(regenerate ? { regenerate: true } : {}),
+      };
+      const response = await api.post<AiSummaryStatusResponse>(
+        `/api/patients/${patientId}/ai/summary/start`,
+        requestPayload
+      );
+      if (response?.data) {
+        if (response.data.status === 'pending') {
+          const parsedStart = response.data.startedAt ? Date.parse(response.data.startedAt) : Number.NaN;
+          const startMs = Number.isNaN(parsedStart) ? Date.now() : parsedStart;
+          setStartedAtMs(startMs);
+          setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startMs) / 1000)));
+        }
+        applyStatusResponse(response.data);
+      }
     } catch (err: any) {
       if (err.response?.status === 503) {
         setError('AI service is currently unavailable.');
@@ -50,7 +199,9 @@ const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
         setError(err.response?.data?.message || 'An unexpected error occurred while generating AI summary.');
       }
     } finally {
-      setLoading(false);
+      if (mountedRef.current) {
+        setStarting(false);
+      }
     }
   };
 
@@ -74,6 +225,7 @@ const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
     }
   };
 
+  const busy = starting || pending;
   const hasStatements = Boolean(summaryData?.statements && summaryData.statements.length > 0);
 
   return (
@@ -91,24 +243,60 @@ const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
         <strong>{summaryData?.disclaimer || DEFAULT_DISCLAIMER}</strong> Summarizes existing records only — does not diagnose or suggest treatment.
       </Alert>
 
-      <Box sx={{ display: 'flex', gap: 2, mb: 3 }}>
+      <Box sx={{ display: 'flex', gap: 1.5, mb: 3, flexWrap: 'wrap' }}>
         <TextField
-          fullWidth
+          sx={{ flexGrow: 1, minWidth: 240 }}
           size="small"
           placeholder="Optional: Ask a specific question (e.g. 'Summarize recent observations')"
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
-          disabled={loading}
+          disabled={busy}
         />
         <Button
           variant="contained"
-          onClick={handleGenerate}
-          disabled={loading}
+          onClick={() => handleStart(false)}
+          disabled={busy}
           sx={{ minWidth: 160 }}
         >
-          {loading ? <CircularProgress size={20} color="inherit" /> : 'Generate Summary'}
+          {starting ? <CircularProgress size={20} color="inherit" /> : 'Generate Summary'}
         </Button>
+        {summaryData && (
+          <Button
+            variant="outlined"
+            startIcon={<RefreshCw size={16} />}
+            onClick={() => handleStart(true)}
+            disabled={busy}
+          >
+            Regenerate
+          </Button>
+        )}
       </Box>
+
+      {pending && (
+        <Alert
+          severity="info"
+          icon={<CircularProgress size={18} />}
+          sx={{ mb: 3 }}
+        >
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                Generating summary (can take a few minutes on this computer)...
+              </Typography>
+              <Chip
+                icon={<Clock size={14} />}
+                label={`Elapsed: ${formatElapsed(elapsedSeconds)}`}
+                size="small"
+                variant="outlined"
+                color="info"
+              />
+            </Box>
+            <Typography variant="caption" color="text.secondary">
+              You can leave this page and come back — the ready summary will appear immediately.
+            </Typography>
+          </Box>
+        </Alert>
+      )}
 
       {error && (
         <Alert severity="warning" sx={{ mb: 3 }}>
@@ -258,10 +446,15 @@ const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
             </Alert>
           )}
 
-          <Box sx={{ mt: 2, display: 'flex', justifyContent: 'space-between', color: 'text.secondary', fontSize: '0.75rem' }}>
-            <Typography variant="caption">Model: {summaryData.generatedBy}</Typography>
+          <Box sx={{ mt: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, color: 'text.secondary', fontSize: '0.75rem' }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <Typography variant="caption">Model: {summaryData.generatedBy}</Typography>
+              {summaryData.cached && (
+                <Chip label="From cache" size="small" color="default" variant="outlined" sx={{ height: 20, fontSize: '0.7rem' }} />
+              )}
+            </Box>
             <Typography variant="caption">
-              {summaryData.generatedAt ? `Generated at: ${new Date(summaryData.generatedAt).toLocaleString()}` : ''}
+              {summaryData.generatedAt ? `Generated at ${new Date(summaryData.generatedAt).toLocaleString()}` : ''}
             </Typography>
           </Box>
         </Paper>

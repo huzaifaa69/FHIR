@@ -106,8 +106,19 @@ export interface AiSummaryResponse {
   grounded: boolean;
   disclaimer?: string;
   generatedAt: string;
+  cached?: boolean;
 }
 
 export interface AiSummaryRequest {
   question?: string;
+  regenerate?: boolean;
+}
+
+export interface AiSummaryStatusResponse {
+  status: 'pending' | 'ready' | 'failed' | 'idle';
+  cached: boolean;
+  summary?: AiSummaryResponse | null;
+  error?: string | null;
+  startedAt?: string | null;
+  generatedAt?: string | null;
 }

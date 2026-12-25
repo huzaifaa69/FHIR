@@ -5,6 +5,7 @@ import com.fhirplatform.ai.dto.AiSummaryFeedbackRequest;
 import com.fhirplatform.ai.dto.AiSummaryFeedbackResponse;
 import com.fhirplatform.ai.dto.AiSummaryRequest;
 import com.fhirplatform.ai.dto.AiSummaryResponse;
+import com.fhirplatform.ai.dto.AiSummaryStatusResponse;
 import com.fhirplatform.common.exception.ResourceNotFoundException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -27,13 +28,16 @@ import java.util.UUID;
 public class PatientAiController {
 
     private final PatientAiService patientAiService;
+    private final AiSummaryAsyncService asyncSummaryService;
     private final AiAuditService aiAuditService;
     private final String model;
 
     public PatientAiController(PatientAiService patientAiService,
+                               AiSummaryAsyncService asyncSummaryService,
                                AiAuditService aiAuditService,
                                @Value("${ollama.model:llama3.1:8b}") String model) {
         this.patientAiService = patientAiService;
+        this.asyncSummaryService = asyncSummaryService;
         this.aiAuditService = aiAuditService;
         this.model = model;
     }
@@ -79,6 +83,53 @@ public class PatientAiController {
             aiAuditService.logAiAction(username, id, "GENERATE_SUMMARY", model, false, "Unexpected Error", null);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(new ApiError("An unexpected error occurred while generating AI summary."));
+        }
+    }
+
+    @PostMapping("/{id}/ai/summary/start")
+    @PreAuthorize("hasAnyRole('STAFF', 'PROVIDER', 'ADMIN')")
+    @Operation(summary = "Start or Retrieve Cached AI Summary", description = "Returns 200 with cached summary if current records match cache; otherwise queues background generation on the single-worker queue and returns 202 pending.")
+    public ResponseEntity<?> startSummary(
+            @PathVariable UUID id,
+            @RequestBody(required = false) AiSummaryRequest request,
+            Authentication authentication) {
+
+        String username = authentication != null ? authentication.getName() : "system";
+        try {
+            AiSummaryAsyncService.StartOutcome outcome = asyncSummaryService.startSummary(id, username, request);
+            if (outcome.cacheHit()) {
+                return ResponseEntity.ok(outcome.response());
+            }
+            return ResponseEntity.status(HttpStatus.ACCEPTED).body(outcome.response());
+        } catch (AccessDeniedException e) {
+            aiAuditService.logAiAction(username, id, "GENERATE_SUMMARY", model, false, "Access Denied", null);
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(new ApiError("Access is denied"));
+        } catch (ResourceNotFoundException | IllegalArgumentException e) {
+            aiAuditService.logAiAction(username, id, "GENERATE_SUMMARY", model, false, "Not Found", null);
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(new ApiError("Resource not found"));
+        }
+    }
+
+    @GetMapping("/{id}/ai/summary/status")
+    @PreAuthorize("hasAnyRole('STAFF', 'PROVIDER', 'ADMIN')")
+    @Operation(summary = "Get AI Summary Job Status", description = "Returns pending, ready (with summary), failed (generic error), or idle status for an authorized patient.")
+    public ResponseEntity<?> getSummaryStatus(
+            @PathVariable UUID id,
+            @RequestParam(required = false) String question,
+            Authentication authentication) {
+
+        String username = authentication != null ? authentication.getName() : "system";
+        try {
+            AiSummaryStatusResponse statusResponse = asyncSummaryService.getSummaryStatus(id, username, question);
+            return ResponseEntity.ok(statusResponse);
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(new ApiError("Access is denied"));
+        } catch (ResourceNotFoundException | IllegalArgumentException e) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(new ApiError("Resource not found"));
         }
     }
 
