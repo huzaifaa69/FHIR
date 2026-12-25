@@ -35,8 +35,8 @@ Requires role **`STAFF`**, **`PROVIDER`**, or **`ADMIN`** (`USER` receives `403 
 Non-admin users (`STAFF`, `PROVIDER`) may only access patients assigned to them in `user_patient_assignments`; unassigned requests return `403 Forbidden` with generic `"Access is denied"` (no patient data leaked).
 
 ### `GET /api/patients`
-- **Query**: Spring `Pageable` (`page`, `size`, `sort`)
-- **Response (`200 OK`)**: `PagedResponse<Patient>` (`content`, `totalElements`, `totalPages`, `size`, `number`). Returns all patients for `ADMIN`, or only assigned patients for `STAFF`/`PROVIDER`.
+- **Query**: `search` (optional case-insensitive name or FHIR ID filter) + Spring `Pageable` (`page`, `size`, `sort`; defaults to `lastName,asc`, `firstName,asc`)
+- **Response (`200 OK`)**: `PagedResponse<PatientListItemDto>` (`content`, `totalElements`, `totalPages`, `size`, `number`). Each item includes core patient demographics plus `allergyCount`, `highCriticalityAllergyCount`, and `lastVisitDate`. Returns all patients for `ADMIN`, or only assigned patients for `STAFF`/`PROVIDER`.
 
 ### `GET /api/patients/{id}`
 - **Response (`200 OK`)**: `Patient`
@@ -131,6 +131,10 @@ Returns metadata-only AI summary execution telemetry (`promptEvalCount`, `evalCo
 ## Admin Management (`/api/admin/users`)
 Requires role **`ADMIN`** (`403 Forbidden` for all other roles).
 
+### `GET /api/admin/users`
+Returns all user accounts with their assigned roles (`UserDto[]`, ordered by email).
+- **Response (`200 OK`)**: `UserDto[]`
+
 ### `POST /api/admin/users/{userId}/patients/{patientId}`
 Assigns a patient to a user (idempotent).
 - **Response (`201 Created`)**: `{ "id": "uuid", "userId": "uuid", "patientId": "uuid", "createdAt": "..." }`
@@ -150,3 +154,10 @@ Queues background AI summary generation on the single-worker queue for all patie
 - **Request (optional)**: `{ "patientIds": ["uuid-1"], "forceRegenerate": false }` (omit `patientIds` to prewarm all patients)
 - **Response (`202 Accepted`)**: `{ "queued": 6, "alreadyCached": 2, "notFound": 0, "totalRequested": 8, "queuedPatientIds": [...] }`
 - **Errors**: `403 Forbidden` for non-admin roles
+
+---
+
+## Health & Environment Info (`/actuator`)
+
+### `GET /actuator/info` (Public)
+Returns application metadata plus active Spring profile information (`environment.profiles`, `environment.demoMode`). `demoMode` is `true` only when `dev` or `demo` is active and `prod` is not active; the frontend uses this to show or hide the synthetic-data demo banner.

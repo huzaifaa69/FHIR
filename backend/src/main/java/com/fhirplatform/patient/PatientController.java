@@ -1,11 +1,14 @@
 package com.fhirplatform.patient;
 
 import com.fhirplatform.common.dto.PagedResponse;
+import com.fhirplatform.patient.dto.PatientListItemDto;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
@@ -28,9 +31,12 @@ public class PatientController {
 
     @GetMapping
     @PreAuthorize("hasAnyRole('STAFF', 'PROVIDER', 'ADMIN')")
-    @Operation(summary = "List accessible patients", description = "Returns a paginated list of patients accessible to the authenticated user.")
-    public ResponseEntity<PagedResponse<Patient>> getAllPatients(Pageable pageable, Authentication authentication) {
-        Page<Patient> patients = patientService.getAllPatients(authentication.getName(), pageable);
+    @Operation(summary = "List accessible patients", description = "Returns a paginated, searchable list of patients accessible to the authenticated user, including allergy counts and last visit dates.")
+    public ResponseEntity<PagedResponse<PatientListItemDto>> getAllPatients(
+            @RequestParam(name = "search", required = false) String search,
+            @PageableDefault(size = 20, sort = {"lastName", "firstName"}, direction = Sort.Direction.ASC) Pageable pageable,
+            Authentication authentication) {
+        Page<PatientListItemDto> patients = patientService.getPatientList(authentication.getName(), search, pageable);
         return ResponseEntity.ok(PagedResponse.of(patients));
     }
 

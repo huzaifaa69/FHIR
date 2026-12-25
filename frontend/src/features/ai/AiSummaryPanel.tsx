@@ -245,7 +245,9 @@ const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
 
       <Box sx={{ display: 'flex', gap: 1.5, mb: 3, flexWrap: 'wrap' }}>
         <TextField
-          sx={{ flexGrow: 1, minWidth: 240 }}
+          id="ai-summary-question"
+          label="Optional clinical question"
+          sx={{ flexGrow: 1, minWidth: { xs: '100%', sm: 240 } }}
           size="small"
           placeholder="Optional: Ask a specific question (e.g. 'Summarize recent observations')"
           value={question}
@@ -258,7 +260,14 @@ const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
           disabled={busy}
           sx={{ minWidth: 160 }}
         >
-          {starting ? <CircularProgress size={20} color="inherit" /> : 'Generate Summary'}
+          {starting ? (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <CircularProgress size={18} color="inherit" />
+              <span>Starting...</span>
+            </Box>
+          ) : (
+            'Generate Summary'
+          )}
         </Button>
         {summaryData && (
           <Button

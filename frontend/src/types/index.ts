@@ -14,14 +14,32 @@ export interface Patient {
   birthDate: string;
   gender: string;
   active: boolean;
+  lastSyncedAt?: string;
+  allergyCount?: number;
+  highCriticalityAllergyCount?: number;
+  lastVisitDate?: string | null;
 }
 
 export interface Encounter {
   id: string;
   fhirId: string;
   status: string;
+  classCode?: string;
   startTime: string;
   endTime: string;
+}
+
+export interface ActuatorInfoResponse {
+  app?: {
+    name?: string;
+    version?: string;
+    description?: string;
+    disclaimer?: string;
+  };
+  environment?: {
+    profiles?: string[];
+    demoMode?: boolean;
+  };
 }
 
 export interface Observation {

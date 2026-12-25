@@ -5,11 +5,11 @@ The FHIR Patient Insights Platform is a healthcare interoperability project demo
 
 ## Key Capabilities
 - **FHIR R4 Integration**: Synchronizes Patient, Condition, AllergyIntolerance, Encounter, Observation, MedicationRequest, and Appointment resources through an abstracted `FhirProviderClient` layer (`MockFhirProviderAdapter` by default, plus `RemoteFhirProviderAdapter` for any FHIR R4 server).
-- **Clinical Dashboard**: React/TypeScript UI displaying a prominent top allergy banner (`"No allergy information recorded"` when empty), patient demographics, encounters, vitals & labs, medications (with verbatim dosage text), conditions, allergies, appointments, and grounded AI summaries.
+- **Clinical Dashboard**: React/TypeScript UI with an automatic synthetic-data demo banner in `dev`/`demo` profiles (via `/actuator/info`, hidden in `prod`), searchable & sortable patient list with allergy counts and last visit dates, compact patient header (name, age, sex, patient ID), prominent top allergy banner (red chip for high criticality; `"No allergy information recorded"` when empty), zero-dependency inline SVG trend charts for repeated vitals and labs (exact values/units without normal/abnormal coloring), six clinical tabs (`Summary`, `Conditions`, `Visits`, `Vitals and Labs`, `Medications` with verbatim dosage text, `Appointments`), and responsive laptop/phone layouts.
 - **Database-Backed Patient-Level Access Control**: `ADMIN` can access all patients; `STAFF` and `PROVIDER` can access only patients explicitly assigned to them in `user_patient_assignments`; newly self-registered `USER` accounts have no clinical access until upgraded by an `ADMIN`.
 - **Admin Management Endpoints**: `ADMIN`-only APIs to assign/unassign patients to users and update user roles.
 - **Grounded AI Summarization, Async Cache & Pilot Feedback**: Local Ollama summarization enclosed in `<PatientRecords>` delimiters (allergies first, active conditions, verbatim medication dosages, deterministic `[RECORD COUNTS]`, ≤12 statements, `num_predict=700`), single-worker async queue with SHA-256 `records_hash` caching (`ai_summary_cache`), 3-second polling UI with elapsed timer & `Regenerate`, admin cache prewarm (`POST /api/admin/ai/summaries/prewarm`), per-statement source citations validated strictly against backend records, `"Not in the record"` / `"No allergy information recorded"` fallbacks, unverified-statement flagging, visible clinical disclaimer, non-PHI audit logging with token/latency telemetry, and clinician accurate/inaccurate feedback persistence.
-- **Automated Testing & CI/CD**: 107 backend tests (102 unit/integration tests + 5 PostgreSQL Testcontainers integration tests) with JaCoCo coverage and 12 frontend Vitest tests configured in GitHub Actions (`.github/workflows/ci.yml`).
+- **Automated Testing & CI/CD**: 115 backend tests (110 unit/integration tests + 5 PostgreSQL Testcontainers integration tests) with JaCoCo coverage and 20 frontend Vitest tests configured in GitHub Actions (`.github/workflows/ci.yml`).
 - **Containerized Deployment Config**: Multi-stage Dockerfiles, `docker-compose.yml` (plus an optional `testdata` profile running HAPI FHIR R4), and Nginx reverse proxy configuration.
 
 ## Architecture Diagram
@@ -58,6 +58,8 @@ flowchart TD
 | **`ADMIN`** | All patients | Can bulk-sync MPI (`POST /api/patients/sync`), assign/unassign patients (`POST`/`DELETE /api/admin/users/{userId}/patients/{patientId}`), and change user roles (`PUT /api/admin/users/{userId}/role`, protecting the last remaining `ADMIN`). |
 
 ## Documentation
+- [docs/DEMO.md](docs/DEMO.md) — 10-minute mentor presentation walkthrough and troubleshooting guide
+- [testdata/DEMO_PATIENTS.md](testdata/DEMO_PATIENTS.md) — Synthetic Hyderabad OPD demo patient profiles (`opd-patient-1`–`opd-patient-8`)
 - [DEPLOYMENT.md](DEPLOYMENT.md) — Local development, environment variables, Docker Compose, and CI setup
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — System, auth, FHIR sync, access control, and AI flows
 - [docs/SECURITY.md](docs/SECURITY.md) — Authentication, RBAC, patient-level ACL, secrets, and AI guardrails
@@ -66,20 +68,33 @@ flowchart TD
 - [docs/DATABASE.md](docs/DATABASE.md) — Flyway migrations (`V1`–`V12`) and entity-relationship diagram
 - [docs/RESUME_PROJECT.md](docs/RESUME_PROJECT.md) — Accurate project summary and technical talking points
 
-## Local Quick Start (`dev` Profile)
-```bash
-# Terminal 1 — Backend (H2 in-memory DB + DemoDataSeeder)
-cd backend
-./gradlew bootRun --args="--spring.profiles.active=dev"   # Windows: .\gradlew.bat bootRun --args="--spring.profiles.active=dev"
+## Quick Start (Fresh Clone)
 
-# Terminal 2 — Frontend (requires Node 22+)
-cd frontend
-npm ci
-npm run dev
+### 1. Install Prerequisites
+- **Java 21** (JDK 21)
+- **Node.js 22+** (includes `npm`)
+- **Ollama** (https://ollama.com) with the `llama3.1:8b` model pulled:
+  ```powershell
+  ollama pull llama3.1:8b
+  ```
+
+### 2. Start the Demo
+From the repository root (PowerShell on Windows):
+```powershell
+.\scripts\start-demo.ps1
 ```
 
+This single command checks Ollama and `llama3.1:8b`, builds and starts the backend (`dev` profile, `mock` FHIR provider, in-memory H2 + 8 synthetic Hyderabad OPD patients), installs frontend dependencies if missing and starts the Vite UI, waits for both to be healthy, logs in as `admin@demo.com` to prewarm AI summaries, and prints the app URL (`http://localhost:5173`) and demo accounts.
+
+- Pass `-WaitForPrewarm` if you want the script to wait until all demo patient summaries finish caching before opening the browser.
+- Stop both servers cleanly at any time with:
+  ```powershell
+  .\scripts\stop-demo.ps1
+  ```
+- Follow [docs/DEMO.md](docs/DEMO.md) for a 10-minute guided walkthrough.
+
 Demo accounts seeded **only** in `dev` and `demo` profiles (password: `Demo123!`), including 8 synthetic Hyderabad OPD demo patients (`opd-patient-1`–`opd-patient-8`, documented in [testdata/DEMO_PATIENTS.md](testdata/DEMO_PATIENTS.md)) requiring no HAPI FHIR or Docker:
-- `admin@demo.com` (`ADMIN` — all patients)
+- `admin@demo.com` (`ADMIN` — all patients + user assignment, bulk sync, prewarm)
 - `provider@demo.com` (`PROVIDER` — assigned all 8 OPD demo patients + `mock-patient-1`, `mock-patient-2` in mock mode, or all 20 Synthea patients via setup script)
 - `staff@demo.com` (`STAFF` — assigned `opd-patient-1`–`opd-patient-4` + `mock-patient-1` in mock mode, or 10 of 20 Synthea patients via setup script)
 - `user@demo.com` (`USER` — no clinical access)

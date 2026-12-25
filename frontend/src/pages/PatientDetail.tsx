@@ -1,16 +1,60 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
-  Box, Typography, Paper, Grid, Card, CardContent,
-  Button, CircularProgress, Alert, Tabs, Tab, Chip
+  Alert,
+  Box,
+  Button,
+  Card,
+  CardContent,
+  Chip,
+  CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControl,
+  Grid,
+  InputLabel,
+  MenuItem,
+  Paper,
+  Select,
+  Tab,
+  Tabs,
+  Typography,
 } from '@mui/material';
 import {
-  ArrowLeft, User, Activity, FileText, Pill, Clock, Bot, Calendar,
-  Stethoscope, ShieldAlert
+  ArrowLeft,
+  Activity,
+  FileText,
+  Pill,
+  Clock,
+  Bot,
+  Calendar,
+  Stethoscope,
+  ShieldAlert,
+  Lock,
+  UserPlus,
 } from 'lucide-react';
 import api from '../api/axios';
-import type { Patient, Encounter, Observation, Medication, Appointment, Condition, Allergy } from '../types';
+import { useCurrentUser } from '../context/UserContext';
+import type {
+  Patient,
+  Encounter,
+  Observation,
+  Medication,
+  Appointment,
+  Condition,
+  Allergy,
+  User,
+} from '../types';
 import AiSummaryPanel from '../features/ai/AiSummaryPanel';
+import ObservationTrendCharts from '../components/ObservationTrendCharts';
+import {
+  calculateAgeYears,
+  capitalizeWord,
+  formatEncounterClass,
+  formatShortDate,
+} from '../utils/clinicalFormat';
 
 interface TabPanelProps {
   children?: React.ReactNode;
@@ -24,22 +68,26 @@ function CustomTabPanel(props: TabPanelProps) {
     <div
       role="tabpanel"
       hidden={value !== index}
-      id={`simple-tabpanel-${index}`}
-      aria-labelledby={`simple-tab-${index}`}
+      id={`patient-tabpanel-${index}`}
+      aria-labelledby={`patient-tab-${index}`}
       {...other}
     >
-      {value === index && (
-        <Box sx={{ p: 3 }}>
-          {children}
-        </Box>
-      )}
+      {value === index && <Box sx={{ p: { xs: 2, sm: 3 } }}>{children}</Box>}
     </div>
   );
+}
+
+function a11yTabProps(index: number) {
+  return {
+    id: `patient-tab-${index}`,
+    'aria-controls': `patient-tabpanel-${index}`,
+  };
 }
 
 const PatientDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { user } = useCurrentUser();
 
   const [patient, setPatient] = useState<Patient | null>(null);
   const [encounters, setEncounters] = useState<Encounter[]>([]);
@@ -51,12 +99,27 @@ const PatientDetail: React.FC = () => {
 
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
+  const [errorStatus, setErrorStatus] = useState<number | null>(null);
   const [error, setError] = useState('');
   const [tabValue, setTabValue] = useState(0);
 
-  const fetchData = async () => {
+  // Admin quick-assign dialog
+  const [assignOpen, setAssignOpen] = useState(false);
+  const [allUsers, setAllUsers] = useState<User[]>([]);
+  const [loadingUsers, setLoadingUsers] = useState(false);
+  const [selectedUserId, setSelectedUserId] = useState('');
+  const [assignSubmitting, setAssignSubmitting] = useState(false);
+  const [assignError, setAssignError] = useState<string | null>(null);
+
+  const isAdmin = Boolean(user?.roles?.includes('ADMIN'));
+
+  const fetchData = useCallback(async () => {
+    if (!id) return;
     try {
       setLoading(true);
+      setError('');
+      setErrorStatus(null);
       const [patientRes, encRes, obsRes, medRes, apptRes, condRes, allergyRes] = await Promise.all([
         api.get<Patient>(`/api/patients/${id}`),
         api.get<Encounter[]>(`/api/patients/${id}/clinical/encounters`),
@@ -67,98 +130,287 @@ const PatientDetail: React.FC = () => {
         api.get<Allergy[]>(`/api/patients/${id}/clinical/allergies`),
       ]);
       setPatient(patientRes.data);
-      setEncounters(encRes.data);
-      setObservations(obsRes.data);
-      setMedications(medRes.data);
-      setAppointments(apptRes.data);
-      setConditions(condRes.data);
-      setAllergies(allergyRes.data);
+      setEncounters(encRes.data ?? []);
+      setObservations(obsRes.data ?? []);
+      setMedications(medRes.data ?? []);
+      setAppointments(apptRes.data ?? []);
+      setConditions(condRes.data ?? []);
+      setAllergies(allergyRes.data ?? []);
     } catch (err: any) {
-      setError(err.response?.data?.message || 'Failed to load patient data');
+      const status = err?.response?.status ?? null;
+      setErrorStatus(status);
+      if (status === 403) {
+        setError(
+          "You do not have permission to view this patient's records. Only assigned clinicians and administrators can access this chart."
+        );
+      } else if (status === 404) {
+        setError('Patient record was not found.');
+      } else {
+        setError(err?.response?.data?.message || 'Unable to load patient clinical data. Please try again.');
+      }
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    if (id) fetchData();
   }, [id]);
 
+  useEffect(() => {
+    setTabValue(0);
+    setSyncNotice(null);
+    fetchData();
+  }, [fetchData]);
+
   const handleSync = async () => {
+    if (!id) return;
     setSyncing(true);
+    setSyncNotice(null);
     try {
       await api.post(`/api/patients/${id}/clinical/sync`);
       await fetchData();
-    } catch (err) {
-      console.error('Failed to sync clinical data', err);
+      setSyncNotice({ severity: 'success', text: 'Clinical records synced from FHIR.' });
+    } catch (err: any) {
+      setSyncNotice({
+        severity: 'error',
+        text: err?.response?.data?.message || 'Failed to sync clinical data. Please try again.',
+      });
     } finally {
       setSyncing(false);
     }
   };
 
+  const handleOpenAssign = async () => {
+    setAssignOpen(true);
+    setAssignError(null);
+    setSelectedUserId('');
+    if (allUsers.length === 0) {
+      setLoadingUsers(true);
+      try {
+        const res = await api.get<User[]>('/api/admin/users');
+        setAllUsers(res.data ?? []);
+      } catch (err: any) {
+        setAssignError(err?.response?.data?.message || 'Unable to load users.');
+      } finally {
+        setLoadingUsers(false);
+      }
+    }
+  };
+
+  const handleAssignSubmit = async () => {
+    if (!patient || !selectedUserId) return;
+    setAssignSubmitting(true);
+    setAssignError(null);
+    try {
+      await api.post(`/api/admin/users/${selectedUserId}/patients/${patient.id}`);
+      const targetUser = allUsers.find((u) => u.id === selectedUserId);
+      setSyncNotice({
+        severity: 'success',
+        text: `Assigned ${patient.lastName}, ${patient.firstName} to ${targetUser?.email ?? 'selected user'}.`,
+      });
+      setAssignOpen(false);
+    } catch (err: any) {
+      setAssignError(err?.response?.data?.message || 'Failed to assign patient.');
+    } finally {
+      setAssignSubmitting(false);
+    }
+  };
+
   if (loading) {
-    return <Box sx={{ display: 'flex', justifyContent: 'center', mt: 10 }}><CircularProgress /></Box>;
+    return (
+      <Box
+        role="status"
+        sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', mt: 10, gap: 1.5 }}
+      >
+        <CircularProgress />
+        <Typography variant="body2" color="text.secondary">
+          Loading patient chart...
+        </Typography>
+      </Box>
+    );
+  }
+
+  if (errorStatus === 403) {
+    return (
+      <Box>
+        <Button
+          startIcon={<ArrowLeft size={16} aria-hidden="true" />}
+          onClick={() => navigate('/patients')}
+          sx={{ mb: 2 }}
+        >
+          Back to Patients
+        </Button>
+        <Alert
+          severity="error"
+          icon={<Lock size={20} aria-hidden="true" />}
+          data-testid="access-denied-alert"
+          sx={{ p: 2 }}
+        >
+          <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 0.5 }}>
+            Access Denied (403)
+          </Typography>
+          <Typography variant="body2">{error}</Typography>
+        </Alert>
+      </Box>
+    );
   }
 
   if (error || !patient) {
     return (
       <Box>
-        <Button startIcon={<ArrowLeft size={16} />} onClick={() => navigate('/patients')} sx={{ mb: 2 }}>
+        <Button
+          startIcon={<ArrowLeft size={16} aria-hidden="true" />}
+          onClick={() => navigate('/patients')}
+          sx={{ mb: 2 }}
+        >
           Back to Patients
         </Button>
-        <Alert severity="error">{error || 'Patient not found'}</Alert>
+        <Alert
+          severity="error"
+          action={
+            <Button color="inherit" size="small" onClick={fetchData}>
+              Retry
+            </Button>
+          }
+        >
+          {error || 'Patient not found'}
+        </Alert>
       </Box>
     );
   }
 
+  const age = calculateAgeYears(patient.birthDate);
+  const hasHighCriticalityAllergy = allergies.some((a) => a.criticality?.toLowerCase() === 'high');
+
   return (
     <Box>
-      <Box sx={{ display: 'flex', alignItems: 'center', mb: 3 }}>
-        <Button
-          startIcon={<ArrowLeft size={16} />}
-          onClick={() => navigate('/patients')}
-          color="inherit"
-          sx={{ mr: 2 }}
+      {/* Top Patient Header: Name, Age, Sex, Patient ID + Actions */}
+      <Paper
+        elevation={0}
+        data-testid="patient-header"
+        sx={{
+          p: { xs: 2, sm: 2.5 },
+          mb: 2,
+          border: '1px solid',
+          borderColor: 'grey.200',
+          borderRadius: 2,
+          bgcolor: '#ffffff',
+        }}
+      >
+        <Box
+          sx={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: { xs: 'flex-start', md: 'center' },
+            flexDirection: { xs: 'column', md: 'row' },
+            gap: 2,
+          }}
         >
-          Back
-        </Button>
-        <Typography variant="h4" sx={{ flexGrow: 1, fontWeight: 700 }}>
-          {patient.lastName}, {patient.firstName}
-        </Typography>
-        <Button
-          variant="outlined"
-          startIcon={syncing ? <CircularProgress size={16} /> : <Activity size={16} />}
-          onClick={handleSync}
-          disabled={syncing}
-        >
-          Sync Clinical Data
-        </Button>
-      </Box>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1.5 }}>
+              <Button
+                startIcon={<ArrowLeft size={16} aria-hidden="true" />}
+                onClick={() => navigate('/patients')}
+                color="inherit"
+                size="small"
+                aria-label="Back to Patients"
+                sx={{ minWidth: 'auto', px: 1 }}
+              >
+                Back
+              </Button>
+              <Typography variant="h4" component="h1" sx={{ fontWeight: 700 }}>
+                {patient.lastName}, {patient.firstName}
+              </Typography>
+            </Box>
 
-      <Box sx={{ mb: 3 }} data-testid="allergy-banner">
+            <Box
+              sx={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: 1.5,
+                pl: { xs: 0, sm: 1 },
+              }}
+            >
+              <Chip
+                size="small"
+                variant="outlined"
+                label={`Age: ${age !== null ? `${age} yrs` : 'Unknown'}${patient.birthDate ? ` (DOB: ${patient.birthDate})` : ''}`}
+                sx={{ fontWeight: 500 }}
+              />
+              <Chip
+                size="small"
+                variant="outlined"
+                label={`Sex: ${capitalizeWord(patient.gender)}`}
+                sx={{ fontWeight: 500 }}
+              />
+              <Chip
+                size="small"
+                variant="outlined"
+                label={`Patient ID: ${patient.fhirId}`}
+                sx={{ fontFamily: 'monospace', fontWeight: 500, bgcolor: 'grey.50' }}
+              />
+            </Box>
+          </Box>
+
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+            {isAdmin && (
+              <Button
+                variant="outlined"
+                size="small"
+                startIcon={<UserPlus size={16} aria-hidden="true" />}
+                onClick={handleOpenAssign}
+              >
+                Assign User
+              </Button>
+            )}
+            <Button
+              variant="outlined"
+              size="small"
+              startIcon={syncing ? <CircularProgress size={16} /> : <Activity size={16} aria-hidden="true" />}
+              onClick={handleSync}
+              disabled={syncing}
+            >
+              {syncing ? 'Syncing...' : 'Sync Clinical Data'}
+            </Button>
+          </Box>
+        </Box>
+      </Paper>
+
+      {syncNotice && (
+        <Alert
+          severity={syncNotice.severity}
+          onClose={() => setSyncNotice(null)}
+          sx={{ mb: 2 }}
+        >
+          {syncNotice.text}
+        </Alert>
+      )}
+
+      {/* Prominent Allergies Banner right under Patient Header */}
+      <Box sx={{ mb: 2.5 }} data-testid="allergy-banner">
         {allergies.length === 0 ? (
-          <Alert severity="info" icon={<ShieldAlert size={18} />}>
+          <Alert severity="info" icon={<ShieldAlert size={18} aria-hidden="true" />}>
             <strong>Allergies:</strong> No allergy information recorded
           </Alert>
         ) : (
           <Alert
-            severity={allergies.some(a => a.criticality?.toLowerCase() === 'high') ? 'error' : 'warning'}
-            icon={<ShieldAlert size={18} />}
+            severity={hasHighCriticalityAllergy ? 'error' : 'warning'}
+            icon={<ShieldAlert size={18} aria-hidden="true" />}
           >
             <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
               <Typography variant="body2" sx={{ fontWeight: 700, mr: 0.5 }}>
                 Allergies:
               </Typography>
-              {allergies.map(allergy => {
+              {allergies.map((allergy) => {
+                const isHigh = allergy.criticality?.toLowerCase() === 'high';
                 const labelBase = allergy.substanceDisplay || allergy.substanceCode || 'Unknown substance';
                 const crit = allergy.criticality ? ` (${allergy.criticality})` : '';
                 const reaction = allergy.reactionText ? ` — ${allergy.reactionText}` : '';
                 return (
                   <Chip
                     key={allergy.id}
+                    data-testid={`allergy-chip-${isHigh ? 'high' : 'standard'}`}
                     label={`${labelBase}${crit}${reaction}`}
                     size="small"
-                    color={allergy.criticality?.toLowerCase() === 'high' ? 'error' : 'warning'}
+                    color={isHigh ? 'error' : 'warning'}
                     variant="filled"
                     sx={{ fontWeight: 600 }}
                   />
@@ -169,247 +421,307 @@ const PatientDetail: React.FC = () => {
         )}
       </Box>
 
-      <Grid container spacing={3} sx={{ mb: 4 }}>
-        <Grid size={{ xs: 12, md: 4 }}>
-          <Card elevation={0}>
-            <CardContent>
-              <Box sx={{ display: 'flex', alignItems: 'center', mb: 2, color: 'text.secondary' }}>
-                <User size={20} style={{ marginRight: 8 }} />
-                <Typography variant="h6">Demographics</Typography>
-              </Box>
-              <Typography variant="body2" color="text.secondary">DOB</Typography>
-              <Typography variant="body1" sx={{ mb: 1, fontWeight: 500 }}>{patient.birthDate}</Typography>
+      {/* Main Clinical Tabs: Summary, Conditions, Visits, Vitals and Labs, Medications, Appointments */}
+      <Card elevation={0}>
+        <CardContent sx={{ p: 0, '&:last-child': { pb: 0 } }}>
+          <Box sx={{ borderBottom: 1, borderColor: 'divider', px: { xs: 1, sm: 2 } }}>
+            <Tabs
+              value={tabValue}
+              onChange={(_, v) => setTabValue(v)}
+              variant="scrollable"
+              scrollButtons="auto"
+              allowScrollButtonsMobile
+              aria-label="Patient clinical chart tabs"
+            >
+              <Tab icon={<Bot size={17} aria-hidden="true" />} iconPosition="start" label="Summary" {...a11yTabProps(0)} />
+              <Tab icon={<Stethoscope size={17} aria-hidden="true" />} iconPosition="start" label={`Conditions (${conditions.length})`} {...a11yTabProps(1)} />
+              <Tab icon={<FileText size={17} aria-hidden="true" />} iconPosition="start" label={`Visits (${encounters.length})`} {...a11yTabProps(2)} />
+              <Tab icon={<Activity size={17} aria-hidden="true" />} iconPosition="start" label={`Vitals and Labs (${observations.length})`} {...a11yTabProps(3)} />
+              <Tab icon={<Pill size={17} aria-hidden="true" />} iconPosition="start" label={`Medications (${medications.length})`} {...a11yTabProps(4)} />
+              <Tab icon={<Calendar size={17} aria-hidden="true" />} iconPosition="start" label={`Appointments (${appointments.length})`} {...a11yTabProps(5)} />
+            </Tabs>
+          </Box>
 
-              <Typography variant="body2" color="text.secondary">Gender</Typography>
-              <Typography variant="body1" sx={{ mb: 1, fontWeight: 500, textTransform: 'capitalize' }}>{patient.gender}</Typography>
+          {/* Tab 0: Summary */}
+          <CustomTabPanel value={tabValue} index={0}>
+            <AiSummaryPanel patientId={patient.id} />
+          </CustomTabPanel>
 
-              <Typography variant="body2" color="text.secondary">FHIR ID</Typography>
-              <Typography variant="body2" sx={{ fontFamily: 'monospace', bgcolor: 'grey.100', p: 0.5, borderRadius: 1, display: 'inline-block' }}>
-                {patient.fhirId}
-              </Typography>
-            </CardContent>
-          </Card>
-        </Grid>
-
-        <Grid size={{ xs: 12, md: 8 }}>
-          <Card elevation={0} sx={{ height: '100%' }}>
-            <CardContent>
-              <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
-                <Tabs value={tabValue} onChange={(_, v) => setTabValue(v)} variant="scrollable" scrollButtons="auto">
-                  <Tab icon={<FileText size={18} />} iconPosition="start" label="Encounters" />
-                  <Tab icon={<Activity size={18} />} iconPosition="start" label="Vitals & Labs" />
-                  <Tab icon={<Pill size={18} />} iconPosition="start" label="Medications" />
-                  <Tab icon={<Stethoscope size={18} />} iconPosition="start" label="Conditions" />
-                  <Tab icon={<ShieldAlert size={18} />} iconPosition="start" label="Allergies" />
-                  <Tab icon={<Calendar size={18} />} iconPosition="start" label="Appointments" />
-                  <Tab icon={<Bot size={18} />} iconPosition="start" label="AI Summary" />
-                </Tabs>
-              </Box>
-
-              <CustomTabPanel value={tabValue} index={0}>
-                {encounters.length === 0 ? (
-                  <Typography color="text.secondary">No encounters recorded.</Typography>
-                ) : (
-                  <Box>
-                    {encounters.map(enc => (
-                      <Paper key={enc.id} sx={{ p: 2, mb: 2, bgcolor: 'grey.50' }} elevation={0}>
-                        <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
-                          <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>Encounter</Typography>
-                          <Typography variant="body2" sx={{ color: 'primary.main', fontWeight: 500, textTransform: 'capitalize' }}>{enc.status}</Typography>
-                        </Box>
-                        <Typography variant="body2" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', mt: 1 }}>
-                          <Clock size={14} style={{ marginRight: 4 }} />
-                          {new Date(enc.startTime).toLocaleString()}
-                        </Typography>
-                      </Paper>
-                    ))}
-                  </Box>
-                )}
-              </CustomTabPanel>
-
-              <CustomTabPanel value={tabValue} index={1}>
-                {observations.length === 0 ? (
-                  <Typography color="text.secondary">No observations recorded.</Typography>
-                ) : (
-                  <Grid container spacing={2}>
-                    {observations.map(obs => (
-                      <Grid size={{ xs: 12, sm: 6 }} key={obs.id}>
-                        <Paper sx={{ p: 2, border: '1px solid', borderColor: 'grey.200' }} elevation={0}>
-                          <Typography variant="body2" color="text.secondary">{obs.codeDisplay}</Typography>
-                          <Box sx={{ display: 'flex', alignItems: 'baseline', mt: 0.5 }}>
-                            <Typography variant="h5" sx={{ fontWeight: 700, mr: 0.5 }}>{obs.value}</Typography>
-                            <Typography variant="body2" color="text.secondary">{obs.unit}</Typography>
-                          </Box>
-                        </Paper>
-                      </Grid>
-                    ))}
-                  </Grid>
-                )}
-              </CustomTabPanel>
-
-              <CustomTabPanel value={tabValue} index={2}>
-                {medications.length === 0 ? (
-                  <Typography color="text.secondary">No active medications.</Typography>
-                ) : (
-                  <Box>
-                    {medications.map(med => (
-                      <Box key={med.id} sx={{ py: 1.5, borderBottom: '1px solid', borderColor: 'grey.200', '&:last-child': { border: 0 } }}>
-                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
-                          <Typography variant="subtitle2">{med.medicationDisplay}</Typography>
-                          {med.status && (
-                            <Chip label={med.status} size="small" variant="outlined" sx={{ textTransform: 'capitalize' }} />
-                          )}
-                        </Box>
-                        {med.dosageInstruction && (
-                          <Typography variant="body2" sx={{ mt: 0.5, fontWeight: 500 }}>
-                            Dosage: {med.dosageInstruction}
-                          </Typography>
+          {/* Tab 1: Conditions */}
+          <CustomTabPanel value={tabValue} index={1}>
+            {conditions.length === 0 ? (
+              <Alert severity="info" variant="outlined">
+                No conditions recorded for this patient.
+              </Alert>
+            ) : (
+              <Box>
+                {conditions.map((cond) => (
+                  <Paper key={cond.id} sx={{ p: 2, mb: 2, bgcolor: 'grey.50', border: '1px solid', borderColor: 'grey.200' }} elevation={0}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+                      <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                        {cond.display || cond.code || 'Condition'}
+                      </Typography>
+                      <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
+                        {cond.clinicalStatus && (
+                          <Chip
+                            label={cond.clinicalStatus}
+                            size="small"
+                            color={cond.clinicalStatus.toLowerCase() === 'active' ? 'primary' : 'default'}
+                            variant="outlined"
+                            sx={{ textTransform: 'capitalize' }}
+                          />
                         )}
-                        <Typography variant="body2" color="text.secondary">
-                          Authored: {med.authoredOn ? new Date(med.authoredOn).toLocaleDateString() : 'Unknown'}
-                        </Typography>
+                        {cond.verificationStatus && (
+                          <Chip
+                            label={cond.verificationStatus}
+                            size="small"
+                            variant="outlined"
+                            sx={{ textTransform: 'capitalize' }}
+                          />
+                        )}
                       </Box>
-                    ))}
-                  </Box>
-                )}
-              </CustomTabPanel>
+                    </Box>
+                    <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mt: 1 }}>
+                      {cond.code && (
+                        <Typography variant="body2" color="text.secondary">
+                          Code: {cond.code}
+                        </Typography>
+                      )}
+                      {cond.onsetDate && (
+                        <Typography variant="body2" color="text.secondary">
+                          Onset: {formatShortDate(cond.onsetDate)}
+                        </Typography>
+                      )}
+                      {cond.recordedDate && (
+                        <Typography variant="body2" color="text.secondary">
+                          Recorded: {formatShortDate(cond.recordedDate)}
+                        </Typography>
+                      )}
+                    </Box>
+                  </Paper>
+                ))}
+              </Box>
+            )}
+          </CustomTabPanel>
 
-              <CustomTabPanel value={tabValue} index={3}>
-                {conditions.length === 0 ? (
-                  <Typography color="text.secondary">No conditions recorded.</Typography>
-                ) : (
-                  <Box>
-                    {conditions.map(cond => (
-                      <Paper key={cond.id} sx={{ p: 2, mb: 2, bgcolor: 'grey.50' }} elevation={0}>
-                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-                          <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-                            {cond.display || cond.code || 'Condition'}
-                          </Typography>
-                          <Box sx={{ display: 'flex', gap: 0.75 }}>
-                            {cond.clinicalStatus && (
-                              <Chip
-                                label={cond.clinicalStatus}
-                                size="small"
-                                color={cond.clinicalStatus.toLowerCase() === 'active' ? 'primary' : 'default'}
-                                variant="outlined"
-                                sx={{ textTransform: 'capitalize' }}
-                              />
-                            )}
-                            {cond.verificationStatus && (
-                              <Chip
-                                label={cond.verificationStatus}
-                                size="small"
-                                variant="outlined"
-                                sx={{ textTransform: 'capitalize' }}
-                              />
-                            )}
-                          </Box>
-                        </Box>
-                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mt: 1 }}>
-                          {cond.code && (
-                            <Typography variant="body2" color="text.secondary">Code: {cond.code}</Typography>
-                          )}
-                          {cond.onsetDate && (
-                            <Typography variant="body2" color="text.secondary">
-                              Onset: {new Date(cond.onsetDate).toLocaleDateString()}
-                            </Typography>
-                          )}
-                          {cond.recordedDate && (
-                            <Typography variant="body2" color="text.secondary">
-                              Recorded: {new Date(cond.recordedDate).toLocaleDateString()}
-                            </Typography>
-                          )}
-                        </Box>
-                      </Paper>
-                    ))}
-                  </Box>
-                )}
-              </CustomTabPanel>
+          {/* Tab 2: Visits */}
+          <CustomTabPanel value={tabValue} index={2}>
+            {encounters.length === 0 ? (
+              <Alert severity="info" variant="outlined">
+                No visits recorded for this patient.
+              </Alert>
+            ) : (
+              <Box>
+                {encounters.map((enc) => (
+                  <Paper key={enc.id} sx={{ p: 2, mb: 2, bgcolor: 'grey.50', border: '1px solid', borderColor: 'grey.200' }} elevation={0}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+                      <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                        {formatEncounterClass(enc.classCode)}
+                      </Typography>
+                      {enc.status && (
+                        <Chip
+                          label={enc.status}
+                          size="small"
+                          variant="outlined"
+                          color="primary"
+                          sx={{ textTransform: 'capitalize' }}
+                        />
+                      )}
+                    </Box>
+                    <Typography variant="body2" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', mt: 1 }}>
+                      <Clock size={14} aria-hidden="true" style={{ marginRight: 6 }} />
+                      {enc.startTime ? new Date(enc.startTime).toLocaleString() : 'Date unavailable'}
+                    </Typography>
+                  </Paper>
+                ))}
+              </Box>
+            )}
+          </CustomTabPanel>
 
-              <CustomTabPanel value={tabValue} index={4}>
-                {allergies.length === 0 ? (
-                  <Typography color="text.secondary">No allergy information recorded</Typography>
-                ) : (
-                  <Box>
-                    {allergies.map(allergy => (
-                      <Paper key={allergy.id} sx={{ p: 2, mb: 2, bgcolor: 'grey.50' }} elevation={0}>
-                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-                          <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-                            {allergy.substanceDisplay || allergy.substanceCode || 'Unknown substance'}
+          {/* Tab 3: Vitals and Labs */}
+          <CustomTabPanel value={tabValue} index={3}>
+            {observations.length === 0 ? (
+              <Alert severity="info" variant="outlined">
+                No vitals or lab observations recorded for this patient.
+              </Alert>
+            ) : (
+              <Box>
+                <ObservationTrendCharts observations={observations} />
+
+                <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 1.5 }}>
+                  Recorded Observations
+                </Typography>
+                <Grid container spacing={2}>
+                  {observations.map((obs) => (
+                    <Grid size={{ xs: 12, sm: 6, lg: 4 }} key={obs.id}>
+                      <Paper
+                        sx={{
+                          p: 2,
+                          border: '1px solid',
+                          borderColor: 'grey.200',
+                          height: '100%',
+                          bgcolor: '#ffffff',
+                        }}
+                        elevation={0}
+                      >
+                        <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
+                          {obs.codeDisplay || obs.code || 'Observation'}
+                        </Typography>
+                        <Box sx={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: 0.75, mt: 0.5 }}>
+                          <Typography variant="h5" sx={{ fontWeight: 700, color: 'text.primary', wordBreak: 'break-word' }}>
+                            {obs.value}
                           </Typography>
-                          <Box sx={{ display: 'flex', gap: 0.75 }}>
-                            {allergy.criticality && (
-                              <Chip
-                                label={`Criticality: ${allergy.criticality}`}
-                                size="small"
-                                color={allergy.criticality.toLowerCase() === 'high' ? 'error' : 'warning'}
-                                variant="outlined"
-                              />
-                            )}
-                            {allergy.clinicalStatus && (
-                              <Chip
-                                label={allergy.clinicalStatus}
-                                size="small"
-                                variant="outlined"
-                                sx={{ textTransform: 'capitalize' }}
-                              />
-                            )}
-                          </Box>
-                        </Box>
-                        {allergy.reactionText && (
-                          <Typography variant="body2" sx={{ mt: 1 }}>
-                            Reaction: {allergy.reactionText}
-                          </Typography>
-                        )}
-                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mt: 0.75 }}>
-                          {allergy.substanceCode && (
-                            <Typography variant="body2" color="text.secondary">Code: {allergy.substanceCode}</Typography>
-                          )}
-                          {allergy.recordedDate && (
+                          {obs.unit && (
                             <Typography variant="body2" color="text.secondary">
-                              Recorded: {new Date(allergy.recordedDate).toLocaleDateString()}
+                              {obs.unit}
                             </Typography>
                           )}
                         </Box>
-                      </Paper>
-                    ))}
-                  </Box>
-                )}
-              </CustomTabPanel>
-
-              <CustomTabPanel value={tabValue} index={5}>
-                {appointments.length === 0 ? (
-                  <Typography color="text.secondary">No appointments recorded.</Typography>
-                ) : (
-                  <Box>
-                    {appointments.map(appt => (
-                      <Paper key={appt.id} sx={{ p: 2, mb: 2, bgcolor: 'grey.50' }} elevation={0}>
-                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
-                            {appt.description || 'Appointment'}
-                          </Typography>
-                          <Typography variant="body2" sx={{ color: 'primary.main', fontWeight: 500, textTransform: 'capitalize' }}>
-                            {appt.status}
-                          </Typography>
-                        </Box>
-                        <Typography variant="body2" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', mt: 1 }}>
-                          <Clock size={14} style={{ marginRight: 4 }} />
-                          {appt.startTime ? new Date(appt.startTime).toLocaleString() : 'Time not scheduled'}
-                          {appt.endTime ? ` — ${new Date(appt.endTime).toLocaleTimeString()}` : ''}
+                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>
+                          {obs.effectiveTime ? formatShortDate(obs.effectiveTime) : 'Date not recorded'}
                         </Typography>
                       </Paper>
-                    ))}
-                  </Box>
-                )}
-              </CustomTabPanel>
+                    </Grid>
+                  ))}
+                </Grid>
+              </Box>
+            )}
+          </CustomTabPanel>
 
-              <CustomTabPanel value={tabValue} index={6}>
-                <AiSummaryPanel patientId={patient.id} />
-              </CustomTabPanel>
-            </CardContent>
-          </Card>
-        </Grid>
-      </Grid>
+          {/* Tab 4: Medications */}
+          <CustomTabPanel value={tabValue} index={4}>
+            {medications.length === 0 ? (
+              <Alert severity="info" variant="outlined">
+                No medications recorded for this patient.
+              </Alert>
+            ) : (
+              <Box>
+                {medications.map((med) => (
+                  <Paper
+                    key={med.id}
+                    elevation={0}
+                    sx={{ p: 2, mb: 1.5, bgcolor: 'grey.50', border: '1px solid', borderColor: 'grey.200' }}
+                  >
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+                      <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                        {med.medicationDisplay || med.medicationCode || 'Medication'}
+                      </Typography>
+                      {med.status && (
+                        <Chip
+                          label={med.status}
+                          size="small"
+                          variant="outlined"
+                          sx={{ textTransform: 'capitalize' }}
+                        />
+                      )}
+                    </Box>
+                    {med.dosageInstruction && (
+                      <Typography variant="body1" sx={{ mt: 0.75, fontWeight: 500 }}>
+                        Dosage: {med.dosageInstruction}
+                      </Typography>
+                    )}
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                      Authored: {med.authoredOn ? formatShortDate(med.authoredOn) : 'Unknown'}
+                    </Typography>
+                  </Paper>
+                ))}
+              </Box>
+            )}
+          </CustomTabPanel>
+
+          {/* Tab 5: Appointments */}
+          <CustomTabPanel value={tabValue} index={5}>
+            {appointments.length === 0 ? (
+              <Alert severity="info" variant="outlined">
+                No appointments recorded for this patient.
+              </Alert>
+            ) : (
+              <Box>
+                {appointments.map((appt) => (
+                  <Paper key={appt.id} sx={{ p: 2, mb: 2, bgcolor: 'grey.50', border: '1px solid', borderColor: 'grey.200' }} elevation={0}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+                      <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                        {appt.description || 'Appointment'}
+                      </Typography>
+                      {appt.status && (
+                        <Chip
+                          label={appt.status}
+                          size="small"
+                          color={appt.status.toLowerCase() === 'booked' ? 'primary' : 'default'}
+                          variant="outlined"
+                          sx={{ textTransform: 'capitalize' }}
+                        />
+                      )}
+                    </Box>
+                    <Typography variant="body2" color="text.secondary" sx={{ display: 'flex', alignItems: 'center', mt: 1 }}>
+                      <Clock size={14} aria-hidden="true" style={{ marginRight: 6 }} />
+                      {appt.startTime ? new Date(appt.startTime).toLocaleString() : 'Time not scheduled'}
+                      {appt.endTime ? ` — ${new Date(appt.endTime).toLocaleTimeString()}` : ''}
+                    </Typography>
+                  </Paper>
+                ))}
+              </Box>
+            )}
+          </CustomTabPanel>
+        </CardContent>
+      </Card>
+
+      {/* Admin Quick-Assign Dialog */}
+      <Dialog
+        open={assignOpen}
+        onClose={() => !assignSubmitting && setAssignOpen(false)}
+        fullWidth
+        maxWidth="xs"
+        aria-labelledby="detail-assign-dialog-title"
+      >
+        <DialogTitle id="detail-assign-dialog-title">Assign Patient Access</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            Grant access to <strong>{patient.lastName}, {patient.firstName}</strong> ({patient.fhirId})
+          </Typography>
+          {assignError && (
+            <Alert severity="error" sx={{ mb: 2 }}>
+              {assignError}
+            </Alert>
+          )}
+          {loadingUsers ? (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 2 }}>
+              <CircularProgress size={20} />
+              <Typography variant="body2">Loading users...</Typography>
+            </Box>
+          ) : (
+            <FormControl fullWidth size="small" sx={{ mt: 1 }}>
+              <InputLabel id="detail-assign-user-label">Select User</InputLabel>
+              <Select
+                labelId="detail-assign-user-label"
+                id="detail-assign-user-select"
+                label="Select User"
+                value={selectedUserId}
+                onChange={(e) => setSelectedUserId(e.target.value)}
+                disabled={assignSubmitting}
+              >
+                {allUsers.map((u) => (
+                  <MenuItem key={u.id} value={u.id}>
+                    {u.firstName} {u.lastName} ({u.email}) — {u.roles.join(', ')}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setAssignOpen(false)} disabled={assignSubmitting}>
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            onClick={handleAssignSubmit}
+            disabled={!selectedUserId || assignSubmitting || loadingUsers}
+          >
+            {assignSubmitting ? 'Assigning...' : 'Assign'}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 };

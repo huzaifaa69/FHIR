@@ -12,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -28,6 +29,12 @@ public class AdminUserController {
                                AuthService authService) {
         this.patientAuthorizationService = patientAuthorizationService;
         this.authService = authService;
+    }
+
+    @GetMapping
+    @Operation(summary = "List all users", description = "Returns all user accounts with their roles (ADMIN only).")
+    public ResponseEntity<List<UserDto>> listUsers() {
+        return ResponseEntity.ok(authService.listAllUsers());
     }
 
     @PostMapping("/{userId}/patients/{patientId}")

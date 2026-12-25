@@ -83,6 +83,24 @@ const theme = createTheme({
     borderRadius: 8,
   },
   components: {
+    MuiCssBaseline: {
+      styleOverrides: {
+        'a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible': {
+          outline: '2px solid #005ea2',
+          outlineOffset: '2px',
+        },
+      },
+    },
+    MuiButtonBase: {
+      styleOverrides: {
+        root: {
+          '&.Mui-focusVisible': {
+            outline: '2px solid #005ea2',
+            outlineOffset: '2px',
+          },
+        },
+      },
+    },
     MuiButton: {
       styleOverrides: {
         root: {

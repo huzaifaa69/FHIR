@@ -133,6 +133,13 @@ public class AuthService {
         return UserDto.fromEntity(user);
     }
 
+    @Transactional(readOnly = true)
+    public List<UserDto> listAllUsers() {
+        return userRepository.findAllWithRolesOrderByEmailAsc().stream()
+                .map(UserDto::fromEntity)
+                .toList();
+    }
+
     @Transactional
     public UserDto updateUserRole(UUID userId, String roleName) {
         if (roleName == null || roleName.isBlank()) {

@@ -19,6 +19,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.nio.charset.StandardCharsets;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -106,6 +107,15 @@ class DemoDataSeederTest {
                     assertThat(context).hasNotFailed();
                     assertThat(context).doesNotHaveBean(DemoDataSeeder.class);
                 });
+    }
+
+    @Test
+    void actuatorInfoExposesDevProfileAndDemoModeTrue() throws Exception {
+        mockMvc.perform(get("/actuator/info"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.environment.demoMode").value(true))
+                .andExpect(jsonPath("$.environment.profiles[0]").value("dev"))
+                .andExpect(jsonPath("$.app.name").value("FHIR Patient Insights Platform"));
     }
 
     @Test

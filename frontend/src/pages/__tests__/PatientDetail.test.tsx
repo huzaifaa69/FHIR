@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import '@testing-library/jest-dom';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import PatientDetail from '../PatientDetail';
 import api from '../../api/axios';
@@ -11,17 +12,17 @@ describe('PatientDetail', () => {
     vi.resetAllMocks();
   });
 
-  it('loads and displays synced appointments in the Appointments tab', async () => {
+  it('displays demographic header, empty allergy wording, six tabs, and synced appointments', async () => {
     (api.get as any).mockImplementation((url: string) => {
       if (url === '/api/patients/p-1') {
         return Promise.resolve({
           data: {
             id: 'p-1',
-            fhirId: 'mock-patient-1',
-            firstName: 'John',
-            lastName: 'Smith',
-            birthDate: '1970-01-01',
-            gender: 'male',
+            fhirId: 'opd-patient-2',
+            firstName: 'Kavitha',
+            lastName: 'Nallamothu',
+            birthDate: '1981-09-22',
+            gender: 'female',
             active: true,
           },
         });
@@ -31,16 +32,19 @@ describe('PatientDetail', () => {
       if (url.endsWith('/medications')) return Promise.resolve({ data: [] });
       if (url.endsWith('/conditions')) return Promise.resolve({ data: [] });
       if (url.endsWith('/allergies')) return Promise.resolve({ data: [] });
+      if (url.endsWith('/ai/summary/status')) {
+        return Promise.resolve({ data: { status: 'idle', cached: false } });
+      }
       if (url.endsWith('/appointments')) {
         return Promise.resolve({
           data: [
             {
               id: 'appt-1',
-              fhirId: 'mock-appt-1',
+              fhirId: 'opd2-appt-2',
               status: 'booked',
-              description: 'Cardiology Follow-up',
-              startTime: '2026-05-15T14:00:00Z',
-              endTime: '2026-05-15T14:30:00Z',
+              description: 'TSH Repeat & Thyroid Review',
+              startTime: '2026-12-28T10:30:00Z',
+              endTime: '2026-12-28T10:50:00Z',
             },
           ],
         });
@@ -57,45 +61,99 @@ describe('PatientDetail', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Smith, John')).toBeInTheDocument();
+      expect(screen.getByText('Nallamothu, Kavitha')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('tab', { name: /Appointments/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText('Cardiology Follow-up')).toBeInTheDocument();
-      expect(screen.getByText('booked')).toBeInTheDocument();
-    });
+    // Header shows age, sex, and Patient ID
+    const header = screen.getByTestId('patient-header');
+    expect(header).toHaveTextContent(/Age:/i);
+    expect(header).toHaveTextContent(/Sex: Female/i);
+    expect(header).toHaveTextContent(/Patient ID: opd-patient-2/i);
 
     // Empty allergies banner says "No allergy information recorded", never "No known allergies"
     expect(screen.getByTestId('allergy-banner')).toHaveTextContent('No allergy information recorded');
     expect(screen.queryByText(/No known allergies/i)).not.toBeInTheDocument();
+
+    // All six clinical tabs exist in order
+    expect(screen.getByRole('tab', { name: /^Summary/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Conditions/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Visits/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Vitals and Labs/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Medications/i })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Appointments/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Appointments/i }));
+    await waitFor(() => {
+      expect(screen.getByText('TSH Repeat & Thyroid Review')).toBeInTheDocument();
+      expect(screen.getByText('booked')).toBeInTheDocument();
+    });
   });
 
-  it('displays prominent top allergy banner, Conditions and Allergies tabs, and verbatim medication dosage', async () => {
+  it('displays red high-criticality allergy chip, trend charts, verbatim dosages, and conditions', async () => {
     (api.get as any).mockImplementation((url: string) => {
       if (url === '/api/patients/p-2') {
         return Promise.resolve({
           data: {
             id: 'p-2',
-            fhirId: 'mock-patient-1',
-            firstName: 'Ravi',
-            lastName: 'Kumar',
-            birthDate: '1972-08-20',
+            fhirId: 'opd-patient-1',
+            firstName: 'Rameshwar',
+            lastName: 'Kulkarni',
+            birthDate: '1968-04-14',
             gender: 'male',
             active: true,
           },
         });
       }
-      if (url.endsWith('/encounters')) return Promise.resolve({ data: [] });
-      if (url.endsWith('/observations')) return Promise.resolve({ data: [] });
+      if (url.endsWith('/ai/summary/status')) {
+        return Promise.resolve({ data: { status: 'idle', cached: false } });
+      }
+      if (url.endsWith('/encounters')) {
+        return Promise.resolve({
+          data: [
+            {
+              id: 'enc-1',
+              fhirId: 'opd1-enc-5',
+              status: 'finished',
+              classCode: 'AMB',
+              startTime: '2026-12-10T09:30:00Z',
+              endTime: '2026-12-10T09:50:00Z',
+            },
+          ],
+        });
+      }
+      if (url.endsWith('/observations')) {
+        return Promise.resolve({
+          data: [
+            {
+              id: 'obs-1',
+              fhirId: 'opd1-obs-hba1c-1',
+              category: 'laboratory',
+              code: '4548-4',
+              codeDisplay: 'Hemoglobin A1c',
+              value: '8.6',
+              unit: '%',
+              effectiveTime: '2025-12-10T09:35:00Z',
+            },
+            {
+              id: 'obs-2',
+              fhirId: 'opd1-obs-hba1c-4',
+              category: 'laboratory',
+              code: '4548-4',
+              codeDisplay: 'Hemoglobin A1c',
+              value: '7.2',
+              unit: '%',
+              effectiveTime: '2026-12-10T09:35:00Z',
+            },
+          ],
+        });
+      }
       if (url.endsWith('/appointments')) return Promise.resolve({ data: [] });
       if (url.endsWith('/medications')) {
         return Promise.resolve({
           data: [
             {
               id: 'med-1',
-              fhirId: 'mock-med-1',
+              fhirId: 'opd1-med-1',
               status: 'active',
               medicationCode: '860975',
               medicationDisplay: 'Metformin 500 MG',
@@ -104,7 +162,7 @@ describe('PatientDetail', () => {
             },
             {
               id: 'med-2',
-              fhirId: 'mock-med-2',
+              fhirId: 'opd1-med-2',
               status: 'active',
               medicationCode: '313219',
               medicationDisplay: 'Telmisartan 40 MG',
@@ -119,13 +177,13 @@ describe('PatientDetail', () => {
           data: [
             {
               id: 'cond-1',
-              fhirId: 'mock-condition-1',
+              fhirId: 'opd1-cond-2',
               code: '59621000',
               display: 'Essential hypertension',
               clinicalStatus: 'active',
               verificationStatus: 'confirmed',
-              onsetDate: '2021-03-10T09:00:00Z',
-              recordedDate: '2021-03-10T09:30:00Z',
+              onsetDate: '2025-01-15T09:00:00Z',
+              recordedDate: '2025-01-15T09:15:00Z',
             },
           ],
         });
@@ -135,13 +193,13 @@ describe('PatientDetail', () => {
           data: [
             {
               id: 'alg-1',
-              fhirId: 'mock-allergy-1',
+              fhirId: 'opd1-alg-1',
               substanceCode: '7980',
               substanceDisplay: 'Penicillin',
               clinicalStatus: 'active',
               criticality: 'high',
-              reactionText: 'Hives (urticaria) (severe)',
-              recordedDate: '2020-05-12T11:00:00Z',
+              reactionText: 'Generalized skin rash and hives',
+              recordedDate: '2025-01-15T09:20:00Z',
             },
           ],
         });
@@ -158,19 +216,12 @@ describe('PatientDetail', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Kumar, Ravi')).toBeInTheDocument();
+      expect(screen.getByText('Kulkarni, Rameshwar')).toBeInTheDocument();
     });
 
-    // Prominent top allergy banner
-    expect(screen.getByTestId('allergy-banner')).toHaveTextContent('Penicillin (high) — Hives (urticaria) (severe)');
-
-    // Medications tab displays dosageInstruction verbatim
-    fireEvent.click(screen.getByRole('tab', { name: /Medications/i }));
-    await waitFor(() => {
-      expect(screen.getByText('Metformin 500 MG')).toBeInTheDocument();
-      expect(screen.getByText('Dosage: 1-0-1 after food')).toBeInTheDocument();
-      expect(screen.getByText('Dosage: OD')).toBeInTheDocument();
-    });
+    // High-criticality red allergy chip right under header
+    const highChip = screen.getByTestId('allergy-chip-high');
+    expect(highChip).toHaveTextContent('Penicillin (high) — Generalized skin rash and hives');
 
     // Conditions tab
     fireEvent.click(screen.getByRole('tab', { name: /Conditions/i }));
@@ -179,11 +230,42 @@ describe('PatientDetail', () => {
       expect(screen.getByText('confirmed')).toBeInTheDocument();
     });
 
-    // Allergies tab
-    fireEvent.click(screen.getByRole('tab', { name: /Allergies/i }));
+    // Visits tab translates AMB to Ambulatory (outpatient visit)
+    fireEvent.click(screen.getByRole('tab', { name: /Visits/i }));
     await waitFor(() => {
-      expect(screen.getByText('Penicillin')).toBeInTheDocument();
-      expect(screen.getByText('Reaction: Hives (urticaria) (severe)')).toBeInTheDocument();
+      expect(screen.getByText('Ambulatory (outpatient visit)')).toBeInTheDocument();
+    });
+
+    // Vitals and Labs tab displays repeated-measure inline SVG trend chart
+    fireEvent.click(screen.getByRole('tab', { name: /Vitals and Labs/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId('trend-chart-4548-4')).toHaveTextContent('Latest: 7.2 %');
+    });
+
+    // Medications tab displays dosageInstruction verbatim
+    fireEvent.click(screen.getByRole('tab', { name: /Medications/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Metformin 500 MG')).toBeInTheDocument();
+      expect(screen.getByText('Dosage: 1-0-1 after food')).toBeInTheDocument();
+      expect(screen.getByText('Dosage: OD')).toBeInTheDocument();
+    });
+  });
+
+  it('displays dedicated 403 Access Denied alert for unassigned patients', async () => {
+    (api.get as any).mockRejectedValue({
+      response: { status: 403, data: { message: 'Forbidden' } },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/patients/unassigned-id']}>
+        <Routes>
+          <Route path="/patients/:id" element={<PatientDetail />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('access-denied-alert')).toHaveTextContent(/Access Denied \(403\)/i);
     });
   });
 });
