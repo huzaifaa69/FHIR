@@ -41,6 +41,12 @@ class FhirReliabilityTest {
     @Mock
     private com.fhirplatform.medication.MedicationRepository medicationRepository;
 
+    @Mock
+    private com.fhirplatform.condition.ConditionRepository conditionRepository;
+
+    @Mock
+    private com.fhirplatform.allergy.AllergyRepository allergyRepository;
+
     @InjectMocks
     private ClinicalService clinicalService;
 
@@ -64,12 +70,16 @@ class FhirReliabilityTest {
         when(fhirProvider.searchObservations(any())).thenReturn(new com.fhirplatform.fhir.model.FhirSearchResult<>(java.util.Collections.emptyList(), 0, null));
         when(fhirProvider.searchAppointments(any())).thenReturn(new com.fhirplatform.fhir.model.FhirSearchResult<>(java.util.Collections.emptyList(), 0, null));
         when(fhirProvider.searchMedications(any())).thenReturn(new com.fhirplatform.fhir.model.FhirSearchResult<>(java.util.Collections.emptyList(), 0, null));
+        when(fhirProvider.searchConditions(any())).thenReturn(new com.fhirplatform.fhir.model.FhirSearchResult<>(java.util.Collections.emptyList(), 0, null));
+        when(fhirProvider.searchAllergies(any())).thenReturn(new com.fhirplatform.fhir.model.FhirSearchResult<>(java.util.Collections.emptyList(), 0, null));
 
         clinicalService.syncClinicalData(mockPatient.getId());
 
         verify(encounterRepository, never()).saveAll(any());
         verify(observationRepository, never()).saveAll(any());
         verify(medicationRepository, never()).saveAll(any());
+        verify(conditionRepository, never()).saveAll(any());
+        verify(allergyRepository, never()).saveAll(any());
     }
 
     @Test

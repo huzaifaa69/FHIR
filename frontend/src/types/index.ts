@@ -50,7 +50,30 @@ export interface Medication {
   status: string;
   medicationCode: string;
   medicationDisplay: string;
+  dosageInstruction?: string;
   authoredOn: string;
+}
+
+export interface Condition {
+  id: string;
+  fhirId: string;
+  code?: string;
+  display?: string;
+  clinicalStatus?: string;
+  verificationStatus?: string;
+  onsetDate?: string;
+  recordedDate?: string;
+}
+
+export interface Allergy {
+  id: string;
+  fhirId: string;
+  substanceCode?: string;
+  substanceDisplay?: string;
+  clinicalStatus?: string;
+  criticality?: string;
+  reactionText?: string;
+  recordedDate?: string;
 }
 
 export interface PagedResponse<T> {

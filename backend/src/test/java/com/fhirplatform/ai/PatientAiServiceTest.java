@@ -80,6 +80,8 @@ class PatientAiServiceTest {
 
         verify(patientRepository, never()).findById(any());
         verify(clinicalService, never()).getEncounters(any());
+        verify(clinicalService, never()).getConditions(any());
+        verify(clinicalService, never()).getAllergies(any());
         verify(llmProvider, never()).isAvailable();
         verify(llmProvider, never()).generateText(any());
     }
@@ -91,7 +93,7 @@ class PatientAiServiceTest {
         when(llmProvider.isAvailable()).thenReturn(true);
 
         PatientContext mockContext = new PatientContext("Prompt Text", java.util.Collections.emptyList());
-        when(contextBuilder.buildContext(any(), any(), any(), any(), any())).thenReturn(mockContext);
+        when(contextBuilder.buildContext(any(), any(), any(), any(), any(), any(), any())).thenReturn(mockContext);
         when(llmProvider.generateText("Prompt Text")).thenThrow(new LlmProviderException("Service Unavailable"));
 
         assertThatThrownBy(() -> patientAiService.generatePatientSummary(
@@ -107,13 +109,15 @@ class PatientAiServiceTest {
 
         SourceReference obsRef = new SourceReference("Observation", "obs-1", "2024-05-01");
         PatientContext mockContext = new PatientContext("Prompt Text", List.of(obsRef));
-        when(contextBuilder.buildContext(any(), any(), any(), any(), any())).thenReturn(mockContext);
+        when(contextBuilder.buildContext(any(), any(), any(), any(), any(), any(), any())).thenReturn(mockContext);
         when(llmProvider.generateText("Prompt Text"))
                 .thenReturn("- Blood pressure was 120 mmHg [Observation/obs-1 | 2024-05-01].");
 
         AiSummaryResponse response = patientAiService.generatePatientSummary(
                 patientId, "doctor@clinic.test", new AiSummaryRequest());
 
+        verify(clinicalService).getConditions(patientId);
+        verify(clinicalService).getAllergies(patientId);
         assertThat(response.getDisclaimer()).isEqualTo("AI-generated summary. Verify against the source records.");
         assertThat(response.getStatements()).hasSize(1);
         assertThat(response.getStatements().get(0).text()).isEqualTo("Blood pressure was 120 mmHg.");

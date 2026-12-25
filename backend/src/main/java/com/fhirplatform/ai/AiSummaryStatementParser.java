@@ -20,6 +20,7 @@ import java.util.regex.Pattern;
 public class AiSummaryStatementParser {
 
     public static final String NOT_IN_RECORD = "Not in the record";
+    public static final String NO_ALLERGY_INFO_RECORDED = "No allergy information recorded";
     public static final String RECORD_COUNTS_TYPE = "System";
     public static final String RECORD_COUNTS_ID = "RECORD COUNTS";
     public static final SourceReference RECORD_COUNTS_SOURCE =
@@ -61,6 +62,8 @@ public class AiSummaryStatementParser {
         }
 
         Map<String, SourceReference> lookup = buildAuthoritativeLookup(authoritativeSources);
+        boolean hasAllergySources = authoritativeSources != null && authoritativeSources.stream()
+                .anyMatch(s -> s != null && "AllergyIntolerance".equalsIgnoreCase(s.resourceType()));
         List<SummaryStatement> statements = new ArrayList<>();
 
         String[] lines = rawResponse.split("\\R+");
@@ -126,7 +129,14 @@ public class AiSummaryStatementParser {
                 continue;
             }
 
-            // 3. Lines WITHOUT validated citations: check missing-info pattern first
+            // 3. Lines WITHOUT validated citations: allow mandated no-allergy fallback only when no allergy records exist
+            String normalizedNoPunct = statementText.replaceAll("[.!?]+$", "").trim();
+            if (!hasAllergySources && NO_ALLERGY_INFO_RECORDED.equalsIgnoreCase(normalizedNoPunct)) {
+                statements.add(new SummaryStatement(NO_ALLERGY_INFO_RECORDED, List.of(), true));
+                continue;
+            }
+
+            // 4. Lines WITHOUT validated citations: check missing-info pattern next
             if (MISSING_INFO_PATTERN.matcher(statementText).find()) {
                 statements.add(new SummaryStatement(NOT_IN_RECORD, List.of(), true));
             } else {
@@ -227,6 +237,9 @@ public class AiSummaryStatementParser {
                 || lower.contains("medicationrequest/")
                 || lower.contains("medication/")
                 || lower.contains("appointment/")
+                || lower.contains("condition/")
+                || lower.contains("allergyintolerance/")
+                || lower.contains("allergy/")
                 || lower.contains("source:");
     }
 }

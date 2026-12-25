@@ -1,15 +1,15 @@
 # FHIR Patient Insights Platform
 
 ## Overview
-The FHIR Patient Insights Platform is a healthcare interoperability project demonstrating secure, FHIR R4-based clinical data synchronization and grounded local AI summarization. It connects to either an in-memory mock provider or any standard FHIR R4 server (such as a local HAPI FHIR server loaded with Synthea patients), caches patient demographics, encounters, observations, medications, and appointments in a React clinical dashboard, and generates grounded summaries locally via Ollama (Llama 3.1 8B) without sending patient data to external LLM APIs. Access is enforced with JWT authentication (with refresh-token rotation), Role-Based Access Control (`USER`, `STAFF`, `PROVIDER`, `ADMIN`), and database-backed patient-level assignments (`user_patient_assignments`) across every patient, clinical, and AI endpoint.
+The FHIR Patient Insights Platform is a healthcare interoperability project demonstrating secure, FHIR R4-based clinical data synchronization and grounded local AI summarization. It connects to either an in-memory mock provider or any standard FHIR R4 server (such as a local HAPI FHIR server loaded with Synthea patients), caches patient demographics, conditions, allergies, encounters, observations, medications (with verbatim dosage instructions), and appointments in a React clinical dashboard, and generates grounded summaries locally via Ollama (Llama 3.1 8B) without sending patient data to external LLM APIs. Access is enforced with JWT authentication (with refresh-token rotation), Role-Based Access Control (`USER`, `STAFF`, `PROVIDER`, `ADMIN`), and database-backed patient-level assignments (`user_patient_assignments`) across every patient, clinical, and AI endpoint.
 
 ## Key Capabilities
-- **FHIR R4 Integration**: Synchronizes Patient, Encounter, Observation, MedicationRequest, and Appointment resources through an abstracted `FhirProviderClient` layer (`MockFhirProviderAdapter` by default, plus `RemoteFhirProviderAdapter` for any FHIR R4 server).
-- **Clinical Dashboard**: React/TypeScript UI displaying patient demographics, encounters, vitals & labs, medications, appointments, and grounded AI summaries.
+- **FHIR R4 Integration**: Synchronizes Patient, Condition, AllergyIntolerance, Encounter, Observation, MedicationRequest, and Appointment resources through an abstracted `FhirProviderClient` layer (`MockFhirProviderAdapter` by default, plus `RemoteFhirProviderAdapter` for any FHIR R4 server).
+- **Clinical Dashboard**: React/TypeScript UI displaying a prominent top allergy banner (`"No allergy information recorded"` when empty), patient demographics, encounters, vitals & labs, medications (with verbatim dosage text), conditions, allergies, appointments, and grounded AI summaries.
 - **Database-Backed Patient-Level Access Control**: `ADMIN` can access all patients; `STAFF` and `PROVIDER` can access only patients explicitly assigned to them in `user_patient_assignments`; newly self-registered `USER` accounts have no clinical access until upgraded by an `ADMIN`.
 - **Admin Management Endpoints**: `ADMIN`-only APIs to assign/unassign patients to users and update user roles.
-- **Grounded AI Summarization & Pilot Feedback**: Local Ollama summarization enclosed in `<PatientRecords>` delimiters, per-statement source citations validated strictly against backend records, `"Not in the record"` fallback for missing data, unverified-statement flagging, visible clinical disclaimer, non-PHI audit logging, and clinician accurate/inaccurate feedback persistence.
-- **Automated Testing & CI/CD**: 73 backend tests (72 unit/integration tests + 1 PostgreSQL Testcontainers integration test) with JaCoCo coverage and 10 frontend Vitest tests configured in GitHub Actions (`.github/workflows/ci.yml`).
+- **Grounded AI Summarization & Pilot Feedback**: Local Ollama summarization enclosed in `<PatientRecords>` delimiters (allergies first, active conditions, verbatim medication dosages, deterministic `[RECORD COUNTS]`, ≤12 statements, `num_predict=700`), per-statement source citations validated strictly against backend records, `"Not in the record"` / `"No allergy information recorded"` fallbacks, unverified-statement flagging, visible clinical disclaimer, non-PHI audit logging with token/latency telemetry, and clinician accurate/inaccurate feedback persistence.
+- **Automated Testing & CI/CD**: 98 backend tests (94 unit/integration tests + 4 PostgreSQL Testcontainers integration tests) with JaCoCo coverage and 13 frontend Vitest tests configured in GitHub Actions (`.github/workflows/ci.yml`).
 - **Containerized Deployment Config**: Multi-stage Dockerfiles, `docker-compose.yml` (plus an optional `testdata` profile running HAPI FHIR R4), and Nginx reverse proxy configuration.
 
 ## Architecture Diagram
@@ -40,7 +40,7 @@ flowchart TD
 | Technology | Purpose |
 |------------|---------|
 | **Java 21 / Spring Boot 3.3** | Backend REST API, Spring Security, JPA, Actuator |
-| **PostgreSQL 15 / Flyway (`V1`–`V8`)** | Production relational database and schema migrations |
+| **PostgreSQL 15 / Flyway (`V1`–`V11`)** | Production relational database and schema migrations |
 | **H2 Database** | In-memory database for `dev` and unit/MockMvc `test` profiles |
 | **HAPI FHIR R4** | FHIR R4 resource parsing, validation, and client adapter |
 | **Ollama (`llama3.1:8b`)** | Local, privacy-preserving LLM for grounded summarization |
@@ -63,7 +63,7 @@ flowchart TD
 - [docs/SECURITY.md](docs/SECURITY.md) — Authentication, RBAC, patient-level ACL, secrets, and AI guardrails
 - [docs/API.md](docs/API.md) — REST API reference (OpenAPI/Swagger UI available at `/swagger-ui.html`)
 - [docs/AI.md](docs/AI.md) — Grounded summarization pipeline, `<PatientRecords>` fencing, citations, and feedback
-- [docs/DATABASE.md](docs/DATABASE.md) — Flyway migrations (`V1`–`V8`) and entity-relationship diagram
+- [docs/DATABASE.md](docs/DATABASE.md) — Flyway migrations (`V1`–`V11`) and entity-relationship diagram
 - [docs/RESUME_PROJECT.md](docs/RESUME_PROJECT.md) — Accurate project summary and technical talking points
 
 ## Local Quick Start (`dev` Profile)

@@ -63,8 +63,10 @@ Requires role **`STAFF`**, **`PROVIDER`**, or **`ADMIN`** plus patient assignmen
 - `GET /api/patients/{patientId}/clinical/encounters` → `Encounter[]`
 - `GET /api/patients/{patientId}/clinical/observations` → `Observation[]`
 - `GET /api/patients/{patientId}/clinical/appointments` → `Appointment[]`
-- `GET /api/patients/{patientId}/clinical/medications` → `Medication[]`
-- `POST /api/patients/{patientId}/clinical/sync` → `200 OK` (syncs encounters, observations, appointments, and medications from the active FHIR provider)
+- `GET /api/patients/{patientId}/clinical/medications` → `Medication[]` (includes verbatim `dosageInstruction`)
+- `GET /api/patients/{patientId}/clinical/conditions` → `Condition[]` (active and historical diagnoses)
+- `GET /api/patients/{patientId}/clinical/allergies` → `Allergy[]` (allergy intolerances, criticality, and reactions)
+- `POST /api/patients/{patientId}/clinical/sync` → `200 OK` (syncs encounters, observations, appointments, medications, conditions, and allergies from the active FHIR provider)
 
 ---
 
@@ -104,6 +106,11 @@ Records pilot-evaluation clinician accuracy feedback without storing clinical te
 - **Request**: `{ "auditLogId": "uuid", "accurate": true }` (both fields required; `auditLogId` must belong to the same patient)
 - **Response (`201 Created`)**: `{ "id": "uuid", "auditLogId": "uuid", "patientId": "uuid", "accurate": true, "createdAt": "..." }`
 - **Errors**: `400 Bad Request` (missing/invalid/mismatched `auditLogId` or missing `accurate`), `403 Forbidden`, `404 Not Found`
+
+### `GET /api/patients/{id}/ai/audit-logs/{auditLogId}`
+Returns metadata-only AI summary execution telemetry (`promptEvalCount`, `evalCount`, `durationMs`, `numCtx`, `promptTruncated`) for an audit log belonging to the patient. Never returns clinical text or prompts.
+- **Response (`200 OK`)**: `AiAuditLogResponse`
+- **Errors**: `403 Forbidden`, `404 Not Found`
 
 ---
 

@@ -118,6 +118,10 @@ class PatientAccessControlIntegrationTest {
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/medications"))
                 .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/conditions"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/allergies"))
+                .andExpect(status().isForbidden());
         mockMvc.perform(post("/api/patients/" + patient1.getId() + "/clinical/sync"))
                 .andExpect(status().isForbidden());
 
@@ -160,6 +164,10 @@ class PatientAccessControlIntegrationTest {
                 .andExpect(status().isOk());
         mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/medications"))
                 .andExpect(status().isOk());
+        mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/conditions"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/allergies"))
+                .andExpect(status().isOk());
 
         mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -170,6 +178,10 @@ class PatientAccessControlIntegrationTest {
         mockMvc.perform(get("/api/patients/" + patient2.getId()))
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/patients/" + patient2.getId() + "/clinical/encounters"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/patients/" + patient2.getId() + "/clinical/conditions"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/patients/" + patient2.getId() + "/clinical/allergies"))
                 .andExpect(status().isForbidden());
         mockMvc.perform(post("/api/patients/" + patient2.getId() + "/ai/summary")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -201,6 +213,10 @@ class PatientAccessControlIntegrationTest {
                     .andExpect(status().isOk());
             mockMvc.perform(get("/api/patients/" + p.getId() + "/clinical/medications"))
                     .andExpect(status().isOk());
+            mockMvc.perform(get("/api/patients/" + p.getId() + "/clinical/conditions"))
+                    .andExpect(status().isOk());
+            mockMvc.perform(get("/api/patients/" + p.getId() + "/clinical/allergies"))
+                    .andExpect(status().isOk());
             mockMvc.perform(post("/api/patients/" + p.getId() + "/ai/summary")
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("{}"))
@@ -216,6 +232,10 @@ class PatientAccessControlIntegrationTest {
         mockMvc.perform(get("/api/patients/" + patient1.getId()))
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/encounters"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/conditions"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/allergies"))
                 .andExpect(status().isForbidden());
         mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -264,6 +284,10 @@ class PatientAccessControlIntegrationTest {
                 .andExpect(status().isOk());
         mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/medications"))
                 .andExpect(status().isOk());
+        mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/conditions"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/allergies"))
+                .andExpect(status().isOk());
         mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
@@ -273,6 +297,10 @@ class PatientAccessControlIntegrationTest {
         mockMvc.perform(get("/api/patients/" + patient2.getId()))
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/patients/" + patient2.getId() + "/clinical/encounters"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/patients/" + patient2.getId() + "/clinical/conditions"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/patients/" + patient2.getId() + "/clinical/allergies"))
                 .andExpect(status().isForbidden());
         mockMvc.perform(post("/api/patients/sync"))
                 .andExpect(status().isForbidden());
@@ -287,6 +315,10 @@ class PatientAccessControlIntegrationTest {
         mockMvc.perform(get("/api/patients/" + patient1.getId()))
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/observations"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/conditions"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/allergies"))
                 .andExpect(status().isForbidden());
     }
 

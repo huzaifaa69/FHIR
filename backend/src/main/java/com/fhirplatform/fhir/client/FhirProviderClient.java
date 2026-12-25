@@ -52,4 +52,14 @@ public interface FhirProviderClient {
      * Search for medications.
      */
     FhirSearchResult<MedicationRequest> searchMedications(FhirSearchCriteria criteria);
+
+    /**
+     * Search for conditions (diagnoses).
+     */
+    FhirSearchResult<Condition> searchConditions(FhirSearchCriteria criteria);
+
+    /**
+     * Search for allergy intolerances.
+     */
+    FhirSearchResult<AllergyIntolerance> searchAllergies(FhirSearchCriteria criteria);
 }

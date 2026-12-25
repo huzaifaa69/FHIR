@@ -1,5 +1,7 @@
 package com.fhirplatform.ai;
 
+import com.fhirplatform.allergy.Allergy;
+import com.fhirplatform.condition.Condition;
 import com.fhirplatform.encounter.Encounter;
 import com.fhirplatform.medication.Medication;
 import com.fhirplatform.observation.Observation;
@@ -208,13 +210,77 @@ class PatientContextBuilderTest {
         assertThat(prompt).contains("[RECORD COUNTS]");
 
         // Verify exact section order in the prompt
+        int allergyIdx = prompt.indexOf("Allergies FIRST");
+        int condIdx = prompt.indexOf("Active conditions");
         int medIdx = prompt.indexOf("Active medications");
         int visitIdx = prompt.indexOf("Recent visits and counts");
         int measIdx = prompt.indexOf("Key recent measurements");
         int surveyIdx = prompt.indexOf("Social/screening survey results");
-        assertThat(medIdx).isGreaterThan(-1);
+        assertThat(allergyIdx).isGreaterThan(-1);
+        assertThat(condIdx).isGreaterThan(allergyIdx);
+        assertThat(medIdx).isGreaterThan(condIdx);
         assertThat(visitIdx).isGreaterThan(medIdx);
         assertThat(measIdx).isGreaterThan(visitIdx);
         assertThat(surveyIdx).isGreaterThan(measIdx);
+
+        assertThat(prompt).contains("No allergy information recorded");
+        assertThat(prompt).contains("Never claim \"no allergies\"");
+        assertThat(prompt).contains("Copy medication dosage text verbatim as stored");
+    }
+
+    @Test
+    void includesActiveConditionsAllergiesVerbatimDosageAndCapsPerType() {
+        PatientContextBuilder capBuilder = new PatientContextBuilder(2);
+        Patient patient = new Patient("p-4", "Ravi", "Kumar", LocalDate.of(1972, 8, 20), "male");
+        Instant base = Instant.parse("2026-01-01T10:00:00Z");
+
+        List<Condition> conditions = List.of(
+                new Condition("cond-old", patient, "1", "Older condition", "active", "confirmed", base, base),
+                new Condition("cond-new-1", patient, "2", "Essential hypertension", "active", "confirmed", base.plus(1, ChronoUnit.DAYS), base.plus(1, ChronoUnit.DAYS)),
+                new Condition("cond-new-2", patient, "3", "Type 2 diabetes mellitus", "active", "confirmed", base.plus(2, ChronoUnit.DAYS), base.plus(2, ChronoUnit.DAYS)),
+                new Condition("cond-resolved", patient, "4", "Acute bronchitis", "resolved", "confirmed", base.plus(3, ChronoUnit.DAYS), base.plus(3, ChronoUnit.DAYS))
+        );
+        List<Allergy> allergies = List.of(
+                new Allergy("alg-old", patient, "10", "Dust", "active", "low", "Sneezing", base),
+                new Allergy("alg-new-1", patient, "20", "Penicillin", "active", "high", "Hives (severe)", base.plus(1, ChronoUnit.DAYS)),
+                new Allergy("alg-new-2", patient, "30", "Sulfa", "active", "high", "Rash", base.plus(2, ChronoUnit.DAYS)),
+                new Allergy("alg-inactive", patient, "40", "Latex", "inactive", "low", "Itching", base.plus(3, ChronoUnit.DAYS))
+        );
+        List<Medication> medications = List.of(
+                new Medication("med-1", patient, "active", "order", "123", "Metformin 500 MG", "1-0-1 after food", base),
+                new Medication("med-2", patient, "active", "order", "456", "Telmisartan 40 MG", "OD", base.plus(1, ChronoUnit.DAYS))
+        );
+
+        PatientContext context = capBuilder.buildContext(patient, List.of(), List.of(), medications, conditions, allergies, null);
+        String prompt = context.promptText();
+
+        assertThat(prompt).contains("Allergies shown: 2 of 3 total (most recent only).");
+        assertThat(prompt).contains("Active conditions shown: 2 of 3 total (most recent only).");
+        assertThat(prompt).contains("[AllergyIntolerance/alg-new-2 | 2026-01-03]");
+        assertThat(prompt).contains("[AllergyIntolerance/alg-new-1 | 2026-01-02]");
+        assertThat(prompt).doesNotContain("AllergyIntolerance/alg-old");
+        assertThat(prompt).doesNotContain("AllergyIntolerance/alg-inactive");
+
+        assertThat(prompt).contains("[Condition/cond-new-2 | 2026-01-03]");
+        assertThat(prompt).contains("[Condition/cond-new-1 | 2026-01-02]");
+        assertThat(prompt).doesNotContain("Condition/cond-old");
+        assertThat(prompt).doesNotContain("Condition/cond-resolved");
+
+        assertThat(prompt).contains("| Dosage: 1-0-1 after food");
+        assertThat(prompt).contains("| Dosage: OD");
+
+        assertThat(context.sourceReferences().stream().filter(s -> s.resourceType().equals("Condition")).map(PatientContext.SourceReference::resourceId))
+                .containsExactly("cond-new-2", "cond-new-1");
+        assertThat(context.sourceReferences().stream().filter(s -> s.resourceType().equals("AllergyIntolerance")).map(PatientContext.SourceReference::resourceId))
+                .containsExactly("alg-new-2", "alg-new-1");
+    }
+
+    @Test
+    void indicatesNoAllergyInformationRecordedWhenAllergyListEmpty() {
+        Patient patient = new Patient("p-5", "Meera", "Nair", LocalDate.of(1985, 2, 14), "female");
+        String prompt = builder.buildContext(patient, List.of(), List.of(), List.of(), List.of(), List.of(), null).promptText();
+
+        assertThat(prompt).contains("Allergies shown: 0 of 0 total.");
+        assertThat(prompt).contains("--- ALLERGIES ---\nNo allergy information recorded.");
     }
 }

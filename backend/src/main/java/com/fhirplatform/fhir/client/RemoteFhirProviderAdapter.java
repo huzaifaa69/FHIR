@@ -126,6 +126,34 @@ public class RemoteFhirProviderAdapter implements FhirProviderClient {
         return new FhirSearchResult<>(meds, meds.size(), null);
     }
 
+    @Override
+    public FhirSearchResult<Condition> searchConditions(FhirSearchCriteria criteria) {
+        int pageSize = resolvePageSize(criteria);
+        Bundle bundle = fhirClient.search()
+                .forResource(Condition.class)
+                .where(Condition.SUBJECT.hasId(criteria.getPatientId()))
+                .count(pageSize)
+                .returnBundle(Bundle.class)
+                .execute();
+
+        List<Condition> conditions = collectAllPages(bundle, Condition.class);
+        return new FhirSearchResult<>(conditions, conditions.size(), null);
+    }
+
+    @Override
+    public FhirSearchResult<AllergyIntolerance> searchAllergies(FhirSearchCriteria criteria) {
+        int pageSize = resolvePageSize(criteria);
+        Bundle bundle = fhirClient.search()
+                .forResource(AllergyIntolerance.class)
+                .where(AllergyIntolerance.PATIENT.hasId(criteria.getPatientId()))
+                .count(pageSize)
+                .returnBundle(Bundle.class)
+                .execute();
+
+        List<AllergyIntolerance> allergies = collectAllPages(bundle, AllergyIntolerance.class);
+        return new FhirSearchResult<>(allergies, allergies.size(), null);
+    }
+
     private int resolvePageSize(FhirSearchCriteria criteria) {
         if (criteria != null && criteria.getCount() != null && criteria.getCount() > 0) {
             return criteria.getCount();

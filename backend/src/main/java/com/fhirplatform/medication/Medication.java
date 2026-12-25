@@ -32,7 +32,7 @@ public class Medication {
     @Column(name = "medication_display")
     private String medicationDisplay;
 
-    @Column(name = "dosage_instruction")
+    @Column(name = "dosage_instruction", columnDefinition = "TEXT")
     private String dosageInstruction;
 
     @Column(name = "authored_on")

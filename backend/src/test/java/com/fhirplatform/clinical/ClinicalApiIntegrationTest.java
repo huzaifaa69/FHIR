@@ -87,7 +87,23 @@ class ClinicalApiIntegrationTest {
 
         mockMvc.perform(get("/api/patients/" + patientId + "/clinical/medications"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].fhirId").value("mock-med-1"));
+                .andExpect(jsonPath("$[0].fhirId").value("mock-med-1"))
+                .andExpect(jsonPath("$[0].dosageInstruction").value("Take 1 capsule by mouth 3 times a day for 7 days"));
+
+        mockMvc.perform(get("/api/patients/" + patientId + "/clinical/conditions"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].fhirId").value("mock-condition-1"))
+                .andExpect(jsonPath("$[0].display").value("Essential hypertension"))
+                .andExpect(jsonPath("$[0].clinicalStatus").value("active"));
+
+        mockMvc.perform(get("/api/patients/" + patientId + "/clinical/allergies"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].fhirId").value("mock-allergy-1"))
+                .andExpect(jsonPath("$[0].substanceDisplay").value("Penicillin"))
+                .andExpect(jsonPath("$[0].criticality").value("high"))
+                .andExpect(jsonPath("$[0].reactionText").value("Hives (urticaria) (severe)"));
     }
 
     @Test
@@ -121,6 +137,16 @@ class ClinicalApiIntegrationTest {
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].fhirId").value("mock-med-2"));
 
+        mockMvc.perform(get("/api/patients/" + patientId2 + "/clinical/conditions"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].fhirId").value("mock-condition-2"))
+                .andExpect(jsonPath("$[0].display").value("Type 2 diabetes mellitus"));
+
+        mockMvc.perform(get("/api/patients/" + patientId2 + "/clinical/allergies"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+
         mockMvc.perform(post("/api/patients/" + patientId + "/clinical/sync"))
                 .andExpect(status().isOk());
 
@@ -128,5 +154,15 @@ class ClinicalApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].fhirId").value("mock-encounter-1"));
+
+        mockMvc.perform(get("/api/patients/" + patientId + "/clinical/conditions"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].fhirId").value("mock-condition-1"));
+
+        mockMvc.perform(get("/api/patients/" + patientId + "/clinical/allergies"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].fhirId").value("mock-allergy-1"));
     }
 }

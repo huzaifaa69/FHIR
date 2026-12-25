@@ -207,4 +207,52 @@ class AiSummaryStatementParserTest {
         assertThat(result.get(3).text()).isEqualTo("Heart rate 76 /min.");
         assertThat(result.get(4).text()).isEqualTo("Are you a refugee: No.");
     }
+
+    @Test
+    void parsesConditionAndAllergyIntoleranceTagsAndStripsHallucinatedOnes() {
+        SourceReference allergyRef = new SourceReference("AllergyIntolerance", "mock-allergy-1", "2020-05-12");
+        SourceReference condRef = new SourceReference("Condition", "mock-condition-1", "2021-03-10");
+        List<SourceReference> allowed = List.of(allergyRef, condRef);
+
+        String raw = """
+                - Allergic to Penicillin with hives (severe) [AllergyIntolerance/mock-allergy-1 | 2020-05-12].
+                - Active condition: Essential hypertension [Condition/mock-condition-1 | 2021-03-10].
+                - Alleged peanut allergy [AllergyIntolerance/fake-999].
+                - Alleged asthma [Condition/fake-888].
+                """;
+
+        List<SummaryStatement> result = parser.parse(raw, allowed);
+
+        assertThat(result).hasSize(4);
+
+        assertThat(result.get(0).text()).isEqualTo("Allergic to Penicillin with hives (severe).");
+        assertThat(result.get(0).sources()).containsExactly(allergyRef);
+        assertThat(result.get(0).verified()).isTrue();
+
+        assertThat(result.get(1).text()).isEqualTo("Active condition: Essential hypertension.");
+        assertThat(result.get(1).sources()).containsExactly(condRef);
+        assertThat(result.get(1).verified()).isTrue();
+
+        assertThat(result.get(2).text()).isEqualTo("Alleged peanut allergy.");
+        assertThat(result.get(2).sources()).isEmpty();
+        assertThat(result.get(2).verified()).isFalse();
+
+        assertThat(result.get(3).text()).isEqualTo("Alleged asthma.");
+        assertThat(result.get(3).sources()).isEmpty();
+        assertThat(result.get(3).verified()).isFalse();
+    }
+
+    @Test
+    void verifiesNoAllergyInformationRecordedOnlyWhenNoAllergySourcesExist() {
+        SourceReference condRef = new SourceReference("Condition", "cond-1", "2024-01-01");
+        List<SummaryStatement> withoutAllergies = parser.parse("- No allergy information recorded.", List.of(condRef));
+        assertThat(withoutAllergies).hasSize(1);
+        assertThat(withoutAllergies.get(0).text()).isEqualTo("No allergy information recorded");
+        assertThat(withoutAllergies.get(0).verified()).isTrue();
+
+        SourceReference allergyRef = new SourceReference("AllergyIntolerance", "alg-1", "2024-01-01");
+        List<SummaryStatement> withAllergies = parser.parse("- No allergy information recorded.", List.of(allergyRef));
+        assertThat(withAllergies).hasSize(1);
+        assertThat(withAllergies.get(0).verified()).isFalse();
+    }
 }

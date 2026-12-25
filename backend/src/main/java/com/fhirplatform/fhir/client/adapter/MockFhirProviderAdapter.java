@@ -103,6 +103,30 @@ public class MockFhirProviderAdapter implements FhirProviderClient {
         return new FhirSearchResult<>(medications, medications.size(), null);
     }
 
+    @Override
+    public FhirSearchResult<Condition> searchConditions(FhirSearchCriteria criteria) {
+        Bundle bundle = loadBundle("mock-fhir/condition-bundle.json");
+        List<Condition> conditions = extractResources(bundle, Condition.class);
+        if (criteria.getPatientId() != null) {
+            conditions = conditions.stream()
+                    .filter(c -> c.hasSubject() && c.getSubject().getReference().endsWith(criteria.getPatientId()))
+                    .toList();
+        }
+        return new FhirSearchResult<>(conditions, conditions.size(), null);
+    }
+
+    @Override
+    public FhirSearchResult<AllergyIntolerance> searchAllergies(FhirSearchCriteria criteria) {
+        Bundle bundle = loadBundle("mock-fhir/allergy-bundle.json");
+        List<AllergyIntolerance> allergies = extractResources(bundle, AllergyIntolerance.class);
+        if (criteria.getPatientId() != null) {
+            allergies = allergies.stream()
+                    .filter(a -> a.hasPatient() && a.getPatient().getReference().endsWith(criteria.getPatientId()))
+                    .toList();
+        }
+        return new FhirSearchResult<>(allergies, allergies.size(), null);
+    }
+
     private Bundle loadBundle(String path) {
         try {
             ClassPathResource resource = new ClassPathResource(path);

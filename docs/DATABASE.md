@@ -13,6 +13,9 @@ PostgreSQL 15 is the production relational database, managed with **Flyway** mig
 | `V6__user_patient_assignments.sql` | Creates `user_patient_assignments` (`user_id`, `patient_id`, `created_at`, unique pair) |
 | `V7__add_user_role.sql` | Ensures the unprivileged `USER` role exists for self-registration |
 | `V8__ai_summary_feedback.sql` | Creates `ai_summary_feedback` (clinician accurate/inaccurate evaluation ratings) |
+| `V9__widen_observation_value_to_text.sql` | Widens `observations.obs_value` from `VARCHAR(255)` to `TEXT` so full survey answers are stored without truncation |
+| `V10__add_ai_audit_metrics.sql` | Adds nullable prompt size, token, latency, and truncation metadata columns to `ai_audit_logs` |
+| `V11__create_conditions_and_allergies.sql` | Creates `conditions` and `allergies` tables with `TEXT` free-text columns (`display`, `substance_display`, `reaction_text`) |
 
 ## Entity-Relationship Diagram
 
@@ -29,6 +32,8 @@ erDiagram
     encounters ||--o{ observations : linked_to
     patients ||--o{ appointments : has
     patients ||--o{ medications : has
+    patients ||--o{ conditions : has
+    patients ||--o{ allergies : has
     patients ||--o{ ai_summary_feedback : evaluated_for
     ai_audit_logs ||--o{ ai_summary_feedback : rated_by
 
@@ -86,7 +91,7 @@ erDiagram
         varchar category
         varchar code
         varchar code_display
-        varchar obs_value
+        text obs_value
         varchar unit
         timestamptz effective_time
     }
@@ -112,6 +117,30 @@ erDiagram
         timestamptz authored_on
     }
 
+    conditions {
+        uuid id PK
+        varchar fhir_id UK
+        uuid patient_id FK
+        varchar code
+        text display
+        varchar clinical_status
+        varchar verification_status
+        timestamptz onset_date
+        timestamptz recorded_date
+    }
+
+    allergies {
+        uuid id PK
+        varchar fhir_id UK
+        uuid patient_id FK
+        varchar substance_code
+        text substance_display
+        varchar clinical_status
+        varchar criticality
+        text reaction_text
+        timestamptz recorded_date
+    }
+
     ai_audit_logs {
         uuid id PK
         varchar user_email
@@ -121,6 +150,11 @@ erDiagram
         boolean success
         varchar error_message
         varchar source_references
+        int prompt_eval_count
+        int eval_count
+        bigint duration_ms
+        int num_ctx
+        boolean prompt_truncated
         timestamptz created_at
     }
 

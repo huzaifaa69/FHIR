@@ -1,6 +1,8 @@
 package com.fhirplatform.clinical;
 
+import com.fhirplatform.allergy.Allergy;
 import com.fhirplatform.appointment.Appointment;
+import com.fhirplatform.condition.Condition;
 import com.fhirplatform.encounter.Encounter;
 import com.fhirplatform.medication.Medication;
 import com.fhirplatform.observation.Observation;
@@ -60,6 +62,22 @@ public class ClinicalController {
     public ResponseEntity<List<Medication>> getMedications(@PathVariable UUID patientId, Authentication authentication) {
         authorizationService.checkAccess(authentication.getName(), patientId);
         return ResponseEntity.ok(clinicalService.getMedications(patientId));
+    }
+
+    @GetMapping("/conditions")
+    @PreAuthorize("hasAnyRole('STAFF', 'PROVIDER', 'ADMIN')")
+    @Operation(summary = "Get conditions", description = "List all conditions (diagnoses) for a patient.")
+    public ResponseEntity<List<Condition>> getConditions(@PathVariable UUID patientId, Authentication authentication) {
+        authorizationService.checkAccess(authentication.getName(), patientId);
+        return ResponseEntity.ok(clinicalService.getConditions(patientId));
+    }
+
+    @GetMapping("/allergies")
+    @PreAuthorize("hasAnyRole('STAFF', 'PROVIDER', 'ADMIN')")
+    @Operation(summary = "Get allergies", description = "List all allergy intolerances for a patient.")
+    public ResponseEntity<List<Allergy>> getAllergies(@PathVariable UUID patientId, Authentication authentication) {
+        authorizationService.checkAccess(authentication.getName(), patientId);
+        return ResponseEntity.ok(clinicalService.getAllergies(patientId));
     }
 
     @PostMapping("/sync")

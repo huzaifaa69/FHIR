@@ -2,11 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   Box, Typography, Paper, Grid, Card, CardContent,
-  Button, CircularProgress, Alert, Tabs, Tab
+  Button, CircularProgress, Alert, Tabs, Tab, Chip
 } from '@mui/material';
-import { ArrowLeft, User, Activity, FileText, Pill, Clock, Bot, Calendar } from 'lucide-react';
+import {
+  ArrowLeft, User, Activity, FileText, Pill, Clock, Bot, Calendar,
+  Stethoscope, ShieldAlert
+} from 'lucide-react';
 import api from '../api/axios';
-import type { Patient, Encounter, Observation, Medication, Appointment } from '../types';
+import type { Patient, Encounter, Observation, Medication, Appointment, Condition, Allergy } from '../types';
 import AiSummaryPanel from '../features/ai/AiSummaryPanel';
 
 interface TabPanelProps {
@@ -43,6 +46,8 @@ const PatientDetail: React.FC = () => {
   const [observations, setObservations] = useState<Observation[]>([]);
   const [medications, setMedications] = useState<Medication[]>([]);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [conditions, setConditions] = useState<Condition[]>([]);
+  const [allergies, setAllergies] = useState<Allergy[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -52,18 +57,22 @@ const PatientDetail: React.FC = () => {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const [patientRes, encRes, obsRes, medRes, apptRes] = await Promise.all([
+      const [patientRes, encRes, obsRes, medRes, apptRes, condRes, allergyRes] = await Promise.all([
         api.get<Patient>(`/api/patients/${id}`),
         api.get<Encounter[]>(`/api/patients/${id}/clinical/encounters`),
         api.get<Observation[]>(`/api/patients/${id}/clinical/observations`),
         api.get<Medication[]>(`/api/patients/${id}/clinical/medications`),
         api.get<Appointment[]>(`/api/patients/${id}/clinical/appointments`),
+        api.get<Condition[]>(`/api/patients/${id}/clinical/conditions`),
+        api.get<Allergy[]>(`/api/patients/${id}/clinical/allergies`),
       ]);
       setPatient(patientRes.data);
       setEncounters(encRes.data);
       setObservations(obsRes.data);
       setMedications(medRes.data);
       setAppointments(apptRes.data);
+      setConditions(condRes.data);
+      setAllergies(allergyRes.data);
     } catch (err: any) {
       setError(err.response?.data?.message || 'Failed to load patient data');
     } finally {
@@ -126,6 +135,40 @@ const PatientDetail: React.FC = () => {
         </Button>
       </Box>
 
+      <Box sx={{ mb: 3 }} data-testid="allergy-banner">
+        {allergies.length === 0 ? (
+          <Alert severity="info" icon={<ShieldAlert size={18} />}>
+            <strong>Allergies:</strong> No allergy information recorded
+          </Alert>
+        ) : (
+          <Alert
+            severity={allergies.some(a => a.criticality?.toLowerCase() === 'high') ? 'error' : 'warning'}
+            icon={<ShieldAlert size={18} />}
+          >
+            <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+              <Typography variant="body2" sx={{ fontWeight: 700, mr: 0.5 }}>
+                Allergies:
+              </Typography>
+              {allergies.map(allergy => {
+                const labelBase = allergy.substanceDisplay || allergy.substanceCode || 'Unknown substance';
+                const crit = allergy.criticality ? ` (${allergy.criticality})` : '';
+                const reaction = allergy.reactionText ? ` — ${allergy.reactionText}` : '';
+                return (
+                  <Chip
+                    key={allergy.id}
+                    label={`${labelBase}${crit}${reaction}`}
+                    size="small"
+                    color={allergy.criticality?.toLowerCase() === 'high' ? 'error' : 'warning'}
+                    variant="filled"
+                    sx={{ fontWeight: 600 }}
+                  />
+                );
+              })}
+            </Box>
+          </Alert>
+        )}
+      </Box>
+
       <Grid container spacing={3} sx={{ mb: 4 }}>
         <Grid size={{ xs: 12, md: 4 }}>
           <Card elevation={0}>
@@ -156,6 +199,8 @@ const PatientDetail: React.FC = () => {
                   <Tab icon={<FileText size={18} />} iconPosition="start" label="Encounters" />
                   <Tab icon={<Activity size={18} />} iconPosition="start" label="Vitals & Labs" />
                   <Tab icon={<Pill size={18} />} iconPosition="start" label="Medications" />
+                  <Tab icon={<Stethoscope size={18} />} iconPosition="start" label="Conditions" />
+                  <Tab icon={<ShieldAlert size={18} />} iconPosition="start" label="Allergies" />
                   <Tab icon={<Calendar size={18} />} iconPosition="start" label="Appointments" />
                   <Tab icon={<Bot size={18} />} iconPosition="start" label="AI Summary" />
                 </Tabs>
@@ -209,8 +254,20 @@ const PatientDetail: React.FC = () => {
                   <Box>
                     {medications.map(med => (
                       <Box key={med.id} sx={{ py: 1.5, borderBottom: '1px solid', borderColor: 'grey.200', '&:last-child': { border: 0 } }}>
-                        <Typography variant="subtitle2">{med.medicationDisplay}</Typography>
-                        <Typography variant="body2" color="text.secondary">Authored: {new Date(med.authoredOn).toLocaleDateString()}</Typography>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+                          <Typography variant="subtitle2">{med.medicationDisplay}</Typography>
+                          {med.status && (
+                            <Chip label={med.status} size="small" variant="outlined" sx={{ textTransform: 'capitalize' }} />
+                          )}
+                        </Box>
+                        {med.dosageInstruction && (
+                          <Typography variant="body2" sx={{ mt: 0.5, fontWeight: 500 }}>
+                            Dosage: {med.dosageInstruction}
+                          </Typography>
+                        )}
+                        <Typography variant="body2" color="text.secondary">
+                          Authored: {med.authoredOn ? new Date(med.authoredOn).toLocaleDateString() : 'Unknown'}
+                        </Typography>
                       </Box>
                     ))}
                   </Box>
@@ -218,6 +275,109 @@ const PatientDetail: React.FC = () => {
               </CustomTabPanel>
 
               <CustomTabPanel value={tabValue} index={3}>
+                {conditions.length === 0 ? (
+                  <Typography color="text.secondary">No conditions recorded.</Typography>
+                ) : (
+                  <Box>
+                    {conditions.map(cond => (
+                      <Paper key={cond.id} sx={{ p: 2, mb: 2, bgcolor: 'grey.50' }} elevation={0}>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+                          <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                            {cond.display || cond.code || 'Condition'}
+                          </Typography>
+                          <Box sx={{ display: 'flex', gap: 0.75 }}>
+                            {cond.clinicalStatus && (
+                              <Chip
+                                label={cond.clinicalStatus}
+                                size="small"
+                                color={cond.clinicalStatus.toLowerCase() === 'active' ? 'primary' : 'default'}
+                                variant="outlined"
+                                sx={{ textTransform: 'capitalize' }}
+                              />
+                            )}
+                            {cond.verificationStatus && (
+                              <Chip
+                                label={cond.verificationStatus}
+                                size="small"
+                                variant="outlined"
+                                sx={{ textTransform: 'capitalize' }}
+                              />
+                            )}
+                          </Box>
+                        </Box>
+                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mt: 1 }}>
+                          {cond.code && (
+                            <Typography variant="body2" color="text.secondary">Code: {cond.code}</Typography>
+                          )}
+                          {cond.onsetDate && (
+                            <Typography variant="body2" color="text.secondary">
+                              Onset: {new Date(cond.onsetDate).toLocaleDateString()}
+                            </Typography>
+                          )}
+                          {cond.recordedDate && (
+                            <Typography variant="body2" color="text.secondary">
+                              Recorded: {new Date(cond.recordedDate).toLocaleDateString()}
+                            </Typography>
+                          )}
+                        </Box>
+                      </Paper>
+                    ))}
+                  </Box>
+                )}
+              </CustomTabPanel>
+
+              <CustomTabPanel value={tabValue} index={4}>
+                {allergies.length === 0 ? (
+                  <Typography color="text.secondary">No allergy information recorded</Typography>
+                ) : (
+                  <Box>
+                    {allergies.map(allergy => (
+                      <Paper key={allergy.id} sx={{ p: 2, mb: 2, bgcolor: 'grey.50' }} elevation={0}>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+                          <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+                            {allergy.substanceDisplay || allergy.substanceCode || 'Unknown substance'}
+                          </Typography>
+                          <Box sx={{ display: 'flex', gap: 0.75 }}>
+                            {allergy.criticality && (
+                              <Chip
+                                label={`Criticality: ${allergy.criticality}`}
+                                size="small"
+                                color={allergy.criticality.toLowerCase() === 'high' ? 'error' : 'warning'}
+                                variant="outlined"
+                              />
+                            )}
+                            {allergy.clinicalStatus && (
+                              <Chip
+                                label={allergy.clinicalStatus}
+                                size="small"
+                                variant="outlined"
+                                sx={{ textTransform: 'capitalize' }}
+                              />
+                            )}
+                          </Box>
+                        </Box>
+                        {allergy.reactionText && (
+                          <Typography variant="body2" sx={{ mt: 1 }}>
+                            Reaction: {allergy.reactionText}
+                          </Typography>
+                        )}
+                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mt: 0.75 }}>
+                          {allergy.substanceCode && (
+                            <Typography variant="body2" color="text.secondary">Code: {allergy.substanceCode}</Typography>
+                          )}
+                          {allergy.recordedDate && (
+                            <Typography variant="body2" color="text.secondary">
+                              Recorded: {new Date(allergy.recordedDate).toLocaleDateString()}
+                            </Typography>
+                          )}
+                        </Box>
+                      </Paper>
+                    ))}
+                  </Box>
+                )}
+              </CustomTabPanel>
+
+              <CustomTabPanel value={tabValue} index={5}>
                 {appointments.length === 0 ? (
                   <Typography color="text.secondary">No appointments recorded.</Typography>
                 ) : (
@@ -243,7 +403,7 @@ const PatientDetail: React.FC = () => {
                 )}
               </CustomTabPanel>
 
-              <CustomTabPanel value={tabValue} index={4}>
+              <CustomTabPanel value={tabValue} index={6}>
                 <AiSummaryPanel patientId={patient.id} />
               </CustomTabPanel>
             </CardContent>

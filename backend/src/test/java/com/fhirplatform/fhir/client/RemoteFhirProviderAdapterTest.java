@@ -4,6 +4,8 @@ import com.fhirplatform.fhir.model.FhirSearchCriteria;
 import com.fhirplatform.fhir.model.FhirSearchResult;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import org.hl7.fhir.r4.model.AllergyIntolerance;
+import org.hl7.fhir.r4.model.Condition;
 import org.hl7.fhir.r4.model.Patient;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -132,5 +134,67 @@ class RemoteFhirProviderAdapterTest {
         assertEquals(2, result.total());
         assertEquals("p-1", result.resources().get(0).getIdElement().getIdPart());
         assertEquals("p-2", result.resources().get(1).getIdElement().getIdPart());
+    }
+
+    @Test
+    void testSearchConditionsAndAllergiesForPatient() {
+        String conditionBundle = """
+                {
+                  "resourceType": "Bundle",
+                  "type": "searchset",
+                  "entry": [
+                    {
+                      "resource": {
+                        "resourceType": "Condition",
+                        "id": "remote-cond-1",
+                        "code": { "text": "Essential hypertension" },
+                        "subject": { "reference": "Patient/12345" }
+                      }
+                    }
+                  ]
+                }
+                """;
+        String allergyBundle = """
+                {
+                  "resourceType": "Bundle",
+                  "type": "searchset",
+                  "entry": [
+                    {
+                      "resource": {
+                        "resourceType": "AllergyIntolerance",
+                        "id": "remote-allergy-1",
+                        "criticality": "high",
+                        "code": { "text": "Penicillin" },
+                        "patient": { "reference": "Patient/12345" }
+                      }
+                    }
+                  ]
+                }
+                """;
+
+        wireMockServer.stubFor(get(urlPathEqualTo("/fhir/r4/Condition"))
+                .withQueryParam("subject", equalTo("12345"))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/fhir+json")
+                        .withBody(conditionBundle)));
+
+        wireMockServer.stubFor(get(urlPathEqualTo("/fhir/r4/AllergyIntolerance"))
+                .withQueryParam("patient", equalTo("12345"))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/fhir+json")
+                        .withBody(allergyBundle)));
+
+        FhirSearchCriteria criteria = new FhirSearchCriteria();
+        criteria.setPatientId("12345");
+
+        FhirSearchResult<Condition> condResult = remoteAdapter.searchConditions(criteria);
+        assertEquals(1, condResult.total());
+        assertEquals("remote-cond-1", condResult.resources().get(0).getIdElement().getIdPart());
+
+        FhirSearchResult<AllergyIntolerance> allergyResult = remoteAdapter.searchAllergies(criteria);
+        assertEquals(1, allergyResult.total());
+        assertEquals("remote-allergy-1", allergyResult.resources().get(0).getIdElement().getIdPart());
     }
 }

@@ -2,7 +2,11 @@ package com.fhirplatform.patient;
 
 import com.fhirplatform.ai.AiAuditLog;
 import com.fhirplatform.ai.AiAuditLogRepository;
+import com.fhirplatform.allergy.Allergy;
+import com.fhirplatform.allergy.AllergyRepository;
 import com.fhirplatform.common.PostgresIntegrationTest;
+import com.fhirplatform.condition.Condition;
+import com.fhirplatform.condition.ConditionRepository;
 import com.fhirplatform.observation.Observation;
 import com.fhirplatform.observation.ObservationRepository;
 import org.junit.jupiter.api.Test;
@@ -24,6 +28,12 @@ class PatientRepositoryIntegrationTest extends PostgresIntegrationTest {
 
     @Autowired
     private AiAuditLogRepository aiAuditLogRepository;
+
+    @Autowired
+    private ConditionRepository conditionRepository;
+
+    @Autowired
+    private AllergyRepository allergyRepository;
 
     @Test
     void testSaveAndRetrievePatientInPostgres() {
@@ -83,5 +93,33 @@ class PatientRepositoryIntegrationTest extends PostgresIntegrationTest {
         assertThat(reloaded.getDurationMs()).isEqualTo(54_321L);
         assertThat(reloaded.getNumCtx()).isEqualTo(8192);
         assertThat(reloaded.getPromptTruncated()).isTrue();
+    }
+
+    @Test
+    void testSaveAndRetrieveConditionAndAllergyTextInPostgres() {
+        Patient patient = patientRepository.save(
+                new Patient("test-fhir-cond-alg", "Clinical", "Patient", LocalDate.of(1972, 4, 15), "female")
+        );
+        String longConditionDisplay = "Type 2 diabetes mellitus without complications, monitored in primary care clinic ".repeat(5);
+        String longAllergyReaction = "Generalized urticaria and swelling observed within 30 minutes of oral dose ".repeat(5);
+        assertThat(longConditionDisplay.length()).isGreaterThan(255);
+        assertThat(longAllergyReaction.length()).isGreaterThan(255);
+
+        Condition savedCond = conditionRepository.save(new Condition(
+                "pg-cond-1", patient, "44054006", longConditionDisplay, "active", "confirmed",
+                Instant.parse("2022-01-10T00:00:00Z"), Instant.parse("2022-01-11T00:00:00Z")
+        ));
+        Allergy savedAllergy = allergyRepository.save(new Allergy(
+                "pg-alg-1", patient, "7980", "Penicillin", "active", "high",
+                longAllergyReaction, Instant.parse("2021-05-05T00:00:00Z")
+        ));
+
+        Condition reloadedCond = conditionRepository.findById(savedCond.getId()).orElseThrow();
+        Allergy reloadedAllergy = allergyRepository.findById(savedAllergy.getId()).orElseThrow();
+
+        assertThat(reloadedCond.getDisplay()).isEqualTo(longConditionDisplay);
+        assertThat(reloadedCond.getClinicalStatus()).isEqualTo("active");
+        assertThat(reloadedAllergy.getSubstanceDisplay()).isEqualTo("Penicillin");
+        assertThat(reloadedAllergy.getReactionText()).isEqualTo(longAllergyReaction);
     }
 }

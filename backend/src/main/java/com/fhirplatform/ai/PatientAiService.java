@@ -1,9 +1,11 @@
 package com.fhirplatform.ai;
 
 import com.fhirplatform.ai.dto.*;
+import com.fhirplatform.allergy.Allergy;
 import com.fhirplatform.clinical.ClinicalService;
 import com.fhirplatform.common.exception.BadRequestException;
 import com.fhirplatform.common.exception.ResourceNotFoundException;
+import com.fhirplatform.condition.Condition;
 import com.fhirplatform.encounter.Encounter;
 import com.fhirplatform.medication.Medication;
 import com.fhirplatform.observation.Observation;
@@ -70,10 +72,13 @@ public class PatientAiService {
         List<Observation> observations = clinicalService.getObservations(patientId);
         List<Encounter> encounters = clinicalService.getEncounters(patientId);
         List<Medication> medications = clinicalService.getMedications(patientId);
+        List<Condition> conditions = clinicalService.getConditions(patientId);
+        List<Allergy> allergies = clinicalService.getAllergies(patientId);
 
         // 5. Build Context (Bounded Data with record type + id + date citation tags)
         String userQuestion = request != null ? request.getQuestion() : null;
-        PatientContext context = contextBuilder.buildContext(patient, observations, encounters, medications, userQuestion);
+        PatientContext context = contextBuilder.buildContext(
+                patient, observations, encounters, medications, conditions, allergies, userQuestion);
 
         // 6. Generate Text (and capture token/latency metadata when available)
         LlmGenerationResult generation = llmProvider.generate(context.promptText());

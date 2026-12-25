@@ -128,6 +128,47 @@ describe('AiSummaryPanel', () => {
     expect(screen.queryByText('Unverified')).not.toBeInTheDocument();
   });
 
+  it('renders Condition and AllergyIntolerance citation chips', async () => {
+    const mockResponse = {
+      data: {
+        auditLogId: 'audit-789',
+        patientId: mockPatientId,
+        summary: '- Allergic to Penicillin [AllergyIntolerance/mock-allergy-1 | 2020-05-12].\n- Essential hypertension [Condition/mock-condition-1 | 2021-03-10].',
+        statements: [
+          {
+            text: 'Allergic to Penicillin.',
+            sources: [{ resourceType: 'AllergyIntolerance', resourceId: 'mock-allergy-1', date: '2020-05-12' }],
+            verified: true,
+          },
+          {
+            text: 'Active condition: Essential hypertension.',
+            sources: [{ resourceType: 'Condition', resourceId: 'mock-condition-1', date: '2021-03-10' }],
+            verified: true,
+          },
+        ],
+        sources: [
+          { resourceType: 'AllergyIntolerance', resourceId: 'mock-allergy-1', date: '2020-05-12' },
+          { resourceType: 'Condition', resourceId: 'mock-condition-1', date: '2021-03-10' },
+        ],
+        generatedBy: 'Ollama (llama3.1:8b)',
+        grounded: true,
+        disclaimer: 'AI-generated summary. Verify against the source records.',
+        generatedAt: '2026-05-02T10:00:00Z',
+      },
+    };
+    (api.post as any).mockResolvedValueOnce(mockResponse);
+
+    render(<AiSummaryPanel patientId={mockPatientId} />);
+    fireEvent.click(screen.getByRole('button', { name: /Generate Summary/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Allergic to Penicillin.')).toBeInTheDocument();
+      expect(screen.getByText('Active condition: Essential hypertension.')).toBeInTheDocument();
+      expect(screen.getAllByText('AllergyIntolerance/mock-allergy-1 (2020-05-12)').length).toBeGreaterThanOrEqual(1);
+      expect(screen.getAllByText('Condition/mock-condition-1 (2021-03-10)').length).toBeGreaterThanOrEqual(1);
+    });
+  });
+
   it('displays error message on 503 unavailable', async () => {
     const mockError = { response: { status: 503, data: { error: 'Service Unavailable' } } };
     (api.post as any).mockRejectedValue(mockError);
