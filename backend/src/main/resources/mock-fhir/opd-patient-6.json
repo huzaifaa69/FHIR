@@ -1,0 +1,229 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "total": 7,
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "Patient",
+        "id": "opd-patient-6",
+        "identifier": [
+          {
+            "system": "synthetic-demo",
+            "value": "SYNTH-OPD-006"
+          }
+        ],
+        "active": true,
+        "name": [
+          {
+            "family": "Chintala",
+            "given": [
+              "Ananya"
+            ]
+          }
+        ],
+        "gender": "female",
+        "birthDate": "1989-03-11"
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "opd6-enc-1",
+        "status": "finished",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "AMB",
+          "display": "ambulatory"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-6"
+        },
+        "period": {
+          "start": "2026-12-05T10:00:00Z",
+          "end": "2026-12-05T10:20:00Z"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd6-obs-bp-1",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "85354-9",
+              "display": "Blood pressure"
+            }
+          ],
+          "text": "Blood pressure"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-6"
+        },
+        "effectiveDateTime": "2026-12-05T10:05:00Z",
+        "component": [
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "8480-6",
+                  "display": "Systolic blood pressure"
+                }
+              ]
+            },
+            "valueQuantity": {
+              "value": 116,
+              "unit": "mmHg",
+              "system": "http://unitsofmeasure.org",
+              "code": "mm[Hg]"
+            }
+          },
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "8462-4",
+                  "display": "Diastolic blood pressure"
+                }
+              ]
+            },
+            "valueQuantity": {
+              "value": 74,
+              "unit": "mmHg",
+              "system": "http://unitsofmeasure.org",
+              "code": "mm[Hg]"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd6-obs-hr-1",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "8867-4",
+              "display": "Pulse"
+            }
+          ],
+          "text": "Pulse"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-6"
+        },
+        "effectiveDateTime": "2026-12-05T10:05:00Z",
+        "valueQuantity": {
+          "value": 74,
+          "unit": "/min",
+          "system": "http://unitsofmeasure.org",
+          "code": "/min"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd6-obs-wt-1",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "29463-7",
+              "display": "Body Weight"
+            }
+          ],
+          "text": "Body Weight"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-6"
+        },
+        "effectiveDateTime": "2026-12-05T10:05:00Z",
+        "valueQuantity": {
+          "value": 59.0,
+          "unit": "kg",
+          "system": "http://unitsofmeasure.org",
+          "code": "kg"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Appointment",
+        "id": "opd6-appt-1",
+        "status": "fulfilled",
+        "description": "Initial OPD Consultation",
+        "start": "2026-12-05T10:00:00Z",
+        "end": "2026-12-05T10:20:00Z",
+        "participant": [
+          {
+            "actor": {
+              "reference": "Patient/opd-patient-6"
+            },
+            "status": "accepted"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Appointment",
+        "id": "opd6-appt-2",
+        "status": "booked",
+        "description": "Baseline Lab Review",
+        "start": "2026-12-30T10:00:00Z",
+        "end": "2026-12-30T10:20:00Z",
+        "participant": [
+          {
+            "actor": {
+              "reference": "Patient/opd-patient-6"
+            },
+            "status": "accepted"
+          }
+        ]
+      }
+    }
+  ]
+}

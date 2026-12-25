@@ -1,0 +1,1008 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "total": 30,
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "Patient",
+        "id": "opd-patient-8",
+        "identifier": [
+          {
+            "system": "synthetic-demo",
+            "value": "SYNTH-OPD-008"
+          }
+        ],
+        "active": true,
+        "name": [
+          {
+            "family": "Subramanian",
+            "given": [
+              "Lakshmi"
+            ]
+          }
+        ],
+        "gender": "female",
+        "birthDate": "1954-12-02"
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Condition",
+        "id": "opd8-cond-1",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active",
+              "display": "Active"
+            }
+          ]
+        },
+        "verificationStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+              "code": "confirmed",
+              "display": "Confirmed"
+            }
+          ]
+        },
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "59621000",
+              "display": "Essential hypertension"
+            }
+          ],
+          "text": "Essential hypertension"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "onsetDateTime": "2025-02-05T10:00:00Z",
+        "recordedDate": "2025-02-05T10:15:00Z"
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Condition",
+        "id": "opd8-cond-2",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active",
+              "display": "Active"
+            }
+          ]
+        },
+        "verificationStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+              "code": "confirmed",
+              "display": "Confirmed"
+            }
+          ]
+        },
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "239873007",
+              "display": "Osteoarthritis of knee"
+            }
+          ],
+          "text": "Osteoarthritis of knee"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "onsetDateTime": "2025-02-05T10:00:00Z",
+        "recordedDate": "2025-02-05T10:15:00Z"
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Condition",
+        "id": "opd8-cond-3",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "resolved",
+              "display": "Resolved"
+            }
+          ]
+        },
+        "verificationStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+              "code": "confirmed",
+              "display": "Confirmed"
+            }
+          ]
+        },
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "385093006",
+              "display": "Community-acquired pneumonia"
+            }
+          ],
+          "text": "Community-acquired pneumonia"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "onsetDateTime": "2025-08-10T11:00:00Z",
+        "recordedDate": "2025-09-02T11:15:00Z"
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "AllergyIntolerance",
+        "id": "opd8-alg-1",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical",
+              "code": "active",
+              "display": "Active"
+            }
+          ]
+        },
+        "criticality": "high",
+        "code": {
+          "coding": [
+            {
+              "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+              "code": "7980",
+              "display": "Penicillin"
+            }
+          ],
+          "text": "Penicillin"
+        },
+        "patient": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "recordedDate": "2025-02-05T10:20:00Z",
+        "reaction": [
+          {
+            "manifestation": [
+              {
+                "text": "Anaphylaxis and facial swelling"
+              }
+            ],
+            "severity": "severe"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "AllergyIntolerance",
+        "id": "opd8-alg-2",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical",
+              "code": "active",
+              "display": "Active"
+            }
+          ]
+        },
+        "criticality": "low",
+        "code": {
+          "coding": [
+            {
+              "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+              "code": "10180",
+              "display": "Sulfamethoxazole"
+            }
+          ],
+          "text": "Sulfamethoxazole"
+        },
+        "patient": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "recordedDate": "2025-02-05T10:20:00Z",
+        "reaction": [
+          {
+            "manifestation": [
+              {
+                "text": "Maculopapular rash"
+              }
+            ],
+            "severity": "mild"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "AllergyIntolerance",
+        "id": "opd8-alg-3",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical",
+              "code": "active",
+              "display": "Active"
+            }
+          ]
+        },
+        "criticality": "low",
+        "code": {
+          "coding": [
+            {
+              "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+              "code": "3355",
+              "display": "Diclofenac"
+            }
+          ],
+          "text": "Diclofenac"
+        },
+        "patient": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "recordedDate": "2025-08-10T11:20:00Z",
+        "reaction": [
+          {
+            "manifestation": [
+              {
+                "text": "Urticaria"
+              }
+            ],
+            "severity": "moderate"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "opd8-enc-1",
+        "status": "finished",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "AMB",
+          "display": "ambulatory"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "period": {
+          "start": "2025-08-10T11:00:00Z",
+          "end": "2025-08-10T11:20:00Z"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "opd8-enc-2",
+        "status": "finished",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "AMB",
+          "display": "ambulatory"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "period": {
+          "start": "2026-01-20T10:30:00Z",
+          "end": "2026-01-20T10:50:00Z"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "opd8-enc-3",
+        "status": "finished",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "AMB",
+          "display": "ambulatory"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "period": {
+          "start": "2026-06-22T10:00:00Z",
+          "end": "2026-06-22T10:20:00Z"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "opd8-enc-4",
+        "status": "finished",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "AMB",
+          "display": "ambulatory"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "period": {
+          "start": "2026-11-28T10:15:00Z",
+          "end": "2026-11-28T10:35:00Z"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd8-obs-bp-1",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "85354-9",
+              "display": "Blood pressure"
+            }
+          ],
+          "text": "Blood pressure"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "effectiveDateTime": "2026-06-22T10:05:00Z",
+        "component": [
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "8480-6",
+                  "display": "Systolic blood pressure"
+                }
+              ]
+            },
+            "valueQuantity": {
+              "value": 142,
+              "unit": "mmHg",
+              "system": "http://unitsofmeasure.org",
+              "code": "mm[Hg]"
+            }
+          },
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "8462-4",
+                  "display": "Diastolic blood pressure"
+                }
+              ]
+            },
+            "valueQuantity": {
+              "value": 86,
+              "unit": "mmHg",
+              "system": "http://unitsofmeasure.org",
+              "code": "mm[Hg]"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd8-obs-bp-2",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "85354-9",
+              "display": "Blood pressure"
+            }
+          ],
+          "text": "Blood pressure"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "effectiveDateTime": "2026-11-28T10:20:00Z",
+        "component": [
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "8480-6",
+                  "display": "Systolic blood pressure"
+                }
+              ]
+            },
+            "valueQuantity": {
+              "value": 134,
+              "unit": "mmHg",
+              "system": "http://unitsofmeasure.org",
+              "code": "mm[Hg]"
+            }
+          },
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "8462-4",
+                  "display": "Diastolic blood pressure"
+                }
+              ]
+            },
+            "valueQuantity": {
+              "value": 80,
+              "unit": "mmHg",
+              "system": "http://unitsofmeasure.org",
+              "code": "mm[Hg]"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd8-obs-hr-1",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "8867-4",
+              "display": "Pulse"
+            }
+          ],
+          "text": "Pulse"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "effectiveDateTime": "2026-11-28T10:20:00Z",
+        "valueQuantity": {
+          "value": 72,
+          "unit": "/min",
+          "system": "http://unitsofmeasure.org",
+          "code": "/min"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd8-obs-spo2-1",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "2708-6",
+              "display": "SpO2"
+            }
+          ],
+          "text": "SpO2"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "effectiveDateTime": "2026-11-28T10:20:00Z",
+        "valueQuantity": {
+          "value": 97,
+          "unit": "%",
+          "system": "http://unitsofmeasure.org",
+          "code": "%"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd8-obs-wt-1",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "29463-7",
+              "display": "Body Weight"
+            }
+          ],
+          "text": "Body Weight"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "effectiveDateTime": "2026-11-28T10:20:00Z",
+        "valueQuantity": {
+          "value": 61.5,
+          "unit": "kg",
+          "system": "http://unitsofmeasure.org",
+          "code": "kg"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd8-obs-fbs-1",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "1558-6",
+              "display": "Fasting blood glucose (FBS)"
+            }
+          ],
+          "text": "Fasting blood glucose (FBS)"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "effectiveDateTime": "2026-11-28T10:25:00Z",
+        "valueQuantity": {
+          "value": 108,
+          "unit": "mg/dL",
+          "system": "http://unitsofmeasure.org",
+          "code": "mg/dL"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd8-obs-hb-1",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "718-7",
+              "display": "Hemoglobin"
+            }
+          ],
+          "text": "Hemoglobin"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "effectiveDateTime": "2026-11-28T10:25:00Z",
+        "valueQuantity": {
+          "value": 11.8,
+          "unit": "g/dL",
+          "system": "http://unitsofmeasure.org",
+          "code": "g/dL"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd8-obs-plt-1",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "777-3",
+              "display": "CBC - Platelets"
+            }
+          ],
+          "text": "CBC - Platelets"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "effectiveDateTime": "2026-11-28T10:25:00Z",
+        "valueQuantity": {
+          "value": 245,
+          "unit": "10*3/uL",
+          "system": "http://unitsofmeasure.org",
+          "code": "10*3/uL"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd8-obs-cr-1",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "2160-0",
+              "display": "Serum Creatinine"
+            }
+          ],
+          "text": "Serum Creatinine"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "effectiveDateTime": "2026-11-28T10:25:00Z",
+        "valueQuantity": {
+          "value": 0.92,
+          "unit": "mg/dL",
+          "system": "http://unitsofmeasure.org",
+          "code": "mg/dL"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd8-obs-tsh-1",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "3016-3",
+              "display": "Thyroid stimulating hormone (TSH)"
+            }
+          ],
+          "text": "Thyroid stimulating hormone (TSH)"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "effectiveDateTime": "2026-11-28T10:25:00Z",
+        "valueQuantity": {
+          "value": 2.8,
+          "unit": "mIU/L",
+          "system": "http://unitsofmeasure.org",
+          "code": "mIU/L"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "opd8-med-1",
+        "status": "active",
+        "intent": "order",
+        "medicationCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+              "code": "313219",
+              "display": "Telmisartan 40 mg Oral Tablet"
+            }
+          ],
+          "text": "Telmisartan 40 mg Oral Tablet"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "authoredOn": "2026-11-28T10:30:00Z",
+        "dosageInstruction": [
+          {
+            "text": "OD"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "opd8-med-2",
+        "status": "active",
+        "intent": "order",
+        "medicationCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+              "code": "197361",
+              "display": "Amlodipine 5 mg Oral Tablet"
+            }
+          ],
+          "text": "Amlodipine 5 mg Oral Tablet"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "authoredOn": "2026-11-28T10:30:00Z",
+        "dosageInstruction": [
+          {
+            "text": "0-0-1"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "opd8-med-3",
+        "status": "active",
+        "intent": "order",
+        "medicationCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+              "code": "617312",
+              "display": "Atorvastatin 10 mg Oral Tablet"
+            }
+          ],
+          "text": "Atorvastatin 10 mg Oral Tablet"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "authoredOn": "2026-11-28T10:30:00Z",
+        "dosageInstruction": [
+          {
+            "text": "0-0-1 at night"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "opd8-med-4",
+        "status": "active",
+        "intent": "order",
+        "medicationCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+              "code": "315557",
+              "display": "Calcium Carbonate 500 mg + Vitamin D3 Tablet"
+            }
+          ],
+          "text": "Calcium Carbonate 500 mg + Vitamin D3 Tablet"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "authoredOn": "2026-11-28T10:30:00Z",
+        "dosageInstruction": [
+          {
+            "text": "0-1-0 after lunch"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "opd8-med-5",
+        "status": "active",
+        "intent": "order",
+        "medicationCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+              "code": "314200",
+              "display": "Pantoprazole 40 mg Oral Tablet"
+            }
+          ],
+          "text": "Pantoprazole 40 mg Oral Tablet"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "authoredOn": "2026-11-28T10:30:00Z",
+        "dosageInstruction": [
+          {
+            "text": "1-0-0 before breakfast"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "opd8-med-6",
+        "status": "active",
+        "intent": "order",
+        "medicationCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+              "code": "198440",
+              "display": "Paracetamol 500 mg Oral Tablet"
+            }
+          ],
+          "text": "Paracetamol 500 mg Oral Tablet"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "authoredOn": "2026-11-28T10:30:00Z",
+        "dosageInstruction": [
+          {
+            "text": "SOS"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "opd8-med-7",
+        "status": "active",
+        "intent": "order",
+        "medicationCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+              "code": "315727",
+              "display": "Methylcobalamin (Vitamin B12) 1500 mcg Tablet"
+            }
+          ],
+          "text": "Methylcobalamin (Vitamin B12) 1500 mcg Tablet"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-8"
+        },
+        "authoredOn": "2026-11-28T10:30:00Z",
+        "dosageInstruction": [
+          {
+            "text": "OD"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Appointment",
+        "id": "opd8-appt-1",
+        "status": "fulfilled",
+        "description": "Geriatric OPD Medication Review",
+        "start": "2026-11-28T10:15:00Z",
+        "end": "2026-11-28T10:35:00Z",
+        "participant": [
+          {
+            "actor": {
+              "reference": "Patient/opd-patient-8"
+            },
+            "status": "accepted"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Appointment",
+        "id": "opd8-appt-2",
+        "status": "booked",
+        "description": "Senior Care & BP Follow-up",
+        "start": "2026-12-30T11:30:00Z",
+        "end": "2026-12-30T11:50:00Z",
+        "participant": [
+          {
+            "actor": {
+              "reference": "Patient/opd-patient-8"
+            },
+            "status": "accepted"
+          }
+        ]
+      }
+    }
+  ]
+}

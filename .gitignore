@@ -60,7 +60,8 @@ frontend/coverage/
 *.lcov
 
 # ===== Generated Synthetic Test Data (Synthea) =====
-testdata/
+testdata/*
+!testdata/DEMO_PATIENTS.md
 synthea-with-dependencies.jar
 
 # ===== AI Summary Evaluation Outputs =====

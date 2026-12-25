@@ -1,5 +1,7 @@
 package com.fhirplatform.security;
 
+import com.fhirplatform.clinical.ClinicalService;
+import com.fhirplatform.patient.Patient;
 import com.fhirplatform.patient.PatientRepository;
 import com.fhirplatform.security.dto.LoginRequest;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -38,6 +40,12 @@ class DemoDataSeederTest {
     @Autowired
     private UserRepository userRepository;
 
+    @Autowired
+    private UserPatientAssignmentRepository assignmentRepository;
+
+    @Autowired
+    private ClinicalService clinicalService;
+
     @Test
     void demoPasswordHashMatchesDemo123AndNotPassword() {
         BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(10);
@@ -52,6 +60,32 @@ class DemoDataSeederTest {
         assertThat(userRepository.findByEmail("staff@demo.com")).isPresent();
         assertThat(patientRepository.findByFhirId("mock-patient-1")).isPresent();
         assertThat(patientRepository.findByFhirId("mock-patient-2")).isPresent();
+
+        User provider = userRepository.findByEmail("provider@demo.com").orElseThrow();
+        User staff = userRepository.findByEmail("staff@demo.com").orElseThrow();
+
+        // All 8 synthetic Hyderabad OPD patients are synced with clinical data and assigned per policy
+        for (int i = 1; i <= 8; i++) {
+            String fhirId = "opd-patient-" + i;
+            Patient p = patientRepository.findByFhirId(fhirId).orElseThrow();
+            assertThat(assignmentRepository.existsByUserIdAndPatientId(provider.getId(), p.getId())).isTrue();
+            boolean shouldBeAssignedToStaff = i <= 4;
+            assertThat(assignmentRepository.existsByUserIdAndPatientId(staff.getId(), p.getId()))
+                    .isEqualTo(shouldBeAssignedToStaff);
+        }
+
+        Patient opd1 = patientRepository.findByFhirId("opd-patient-1").orElseThrow();
+        assertThat(clinicalService.getMedications(opd1.getId()))
+                .extracting("dosageInstruction")
+                .containsExactlyInAnyOrder("1-0-1 after food", "OD", "0-0-1 at night");
+        assertThat(clinicalService.getAllergies(opd1.getId())).hasSize(1);
+
+        Patient opd2 = patientRepository.findByFhirId("opd-patient-2").orElseThrow();
+        assertThat(clinicalService.getAllergies(opd2.getId())).isEmpty();
+
+        Patient opd7 = patientRepository.findByFhirId("opd-patient-7").orElseThrow();
+        assertThat(clinicalService.getObservations(opd7.getId()).size()).isGreaterThan(30);
+        assertThat(clinicalService.getEncounters(opd7.getId()).size()).isGreaterThan(25);
 
         for (String email : new String[]{"admin@demo.com", "provider@demo.com", "staff@demo.com"}) {
             mockMvc.perform(post("/api/auth/login")

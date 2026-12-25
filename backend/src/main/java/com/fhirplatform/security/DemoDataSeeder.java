@@ -1,7 +1,9 @@
 package com.fhirplatform.security;
 
+import com.fhirplatform.clinical.ClinicalService;
 import com.fhirplatform.patient.Patient;
 import com.fhirplatform.patient.PatientRepository;
+import com.fhirplatform.patient.PatientSyncService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -11,6 +13,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.util.List;
 
 /**
  * Seeds application roles, synthetic demo users, synthetic demo patients, and
@@ -23,6 +26,17 @@ public class DemoDataSeeder implements CommandLineRunner {
 
     private static final Logger log = LoggerFactory.getLogger(DemoDataSeeder.class);
 
+    public static final List<String> OPD_DEMO_PATIENT_IDS = List.of(
+            "opd-patient-1",
+            "opd-patient-2",
+            "opd-patient-3",
+            "opd-patient-4",
+            "opd-patient-5",
+            "opd-patient-6",
+            "opd-patient-7",
+            "opd-patient-8"
+    );
+
     /**
      * BCrypt (cost 10) hash of "Demo123!" for local dev/demo accounts only.
      */
@@ -33,17 +47,23 @@ public class DemoDataSeeder implements CommandLineRunner {
     private final UserRepository userRepository;
     private final PatientRepository patientRepository;
     private final UserPatientAssignmentRepository assignmentRepository;
+    private final PatientSyncService patientSyncService;
+    private final ClinicalService clinicalService;
     private final String fhirProvider;
 
     public DemoDataSeeder(RoleRepository roleRepository,
                           UserRepository userRepository,
                           PatientRepository patientRepository,
                           UserPatientAssignmentRepository assignmentRepository,
+                          PatientSyncService patientSyncService,
+                          ClinicalService clinicalService,
                           @Value("${fhir.provider:mock}") String fhirProvider) {
         this.roleRepository = roleRepository;
         this.userRepository = userRepository;
         this.patientRepository = patientRepository;
         this.assignmentRepository = assignmentRepository;
+        this.patientSyncService = patientSyncService;
+        this.clinicalService = clinicalService;
         this.fhirProvider = fhirProvider;
     }
 
@@ -68,7 +88,18 @@ public class DemoDataSeeder implements CommandLineRunner {
             ensureAssignment(provider, p1);
             ensureAssignment(provider, p2);
             ensureAssignment(staff, p1);
-            log.info("Seeded dev/demo roles, demo accounts, synthetic mock patients, and patient assignments");
+
+            for (int i = 0; i < OPD_DEMO_PATIENT_IDS.size(); i++) {
+                String opdFhirId = OPD_DEMO_PATIENT_IDS.get(i);
+                Patient synced = patientSyncService.syncPatient(opdFhirId);
+                clinicalService.syncClinicalData(synced.getId());
+                ensureAssignment(provider, synced);
+                if (i < 4) {
+                    ensureAssignment(staff, synced);
+                }
+            }
+
+            log.info("Seeded dev/demo roles, demo accounts, mock patients, 8 synthetic Hyderabad OPD patients + clinical data, and patient assignments");
         } else {
             log.info("Seeded dev/demo roles and demo accounts (skipping mock patients because fhir.provider={})", fhirProvider);
         }

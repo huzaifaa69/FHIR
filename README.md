@@ -9,7 +9,7 @@ The FHIR Patient Insights Platform is a healthcare interoperability project demo
 - **Database-Backed Patient-Level Access Control**: `ADMIN` can access all patients; `STAFF` and `PROVIDER` can access only patients explicitly assigned to them in `user_patient_assignments`; newly self-registered `USER` accounts have no clinical access until upgraded by an `ADMIN`.
 - **Admin Management Endpoints**: `ADMIN`-only APIs to assign/unassign patients to users and update user roles.
 - **Grounded AI Summarization & Pilot Feedback**: Local Ollama summarization enclosed in `<PatientRecords>` delimiters (allergies first, active conditions, verbatim medication dosages, deterministic `[RECORD COUNTS]`, ≤12 statements, `num_predict=700`), per-statement source citations validated strictly against backend records, `"Not in the record"` / `"No allergy information recorded"` fallbacks, unverified-statement flagging, visible clinical disclaimer, non-PHI audit logging with token/latency telemetry, and clinician accurate/inaccurate feedback persistence.
-- **Automated Testing & CI/CD**: 98 backend tests (94 unit/integration tests + 4 PostgreSQL Testcontainers integration tests) with JaCoCo coverage and 13 frontend Vitest tests configured in GitHub Actions (`.github/workflows/ci.yml`).
+- **Automated Testing & CI/CD**: 100 backend tests (96 unit/integration tests + 4 PostgreSQL Testcontainers integration tests) with JaCoCo coverage and 13 frontend Vitest tests configured in GitHub Actions (`.github/workflows/ci.yml`).
 - **Containerized Deployment Config**: Multi-stage Dockerfiles, `docker-compose.yml` (plus an optional `testdata` profile running HAPI FHIR R4), and Nginx reverse proxy configuration.
 
 ## Architecture Diagram
@@ -78,10 +78,10 @@ npm ci
 npm run dev
 ```
 
-Demo accounts seeded **only** in `dev` and `demo` profiles (password: `Demo123!`):
+Demo accounts seeded **only** in `dev` and `demo` profiles (password: `Demo123!`), including 8 synthetic Hyderabad OPD demo patients (`opd-patient-1`–`opd-patient-8`, documented in [testdata/DEMO_PATIENTS.md](testdata/DEMO_PATIENTS.md)) requiring no HAPI FHIR or Docker:
 - `admin@demo.com` (`ADMIN` — all patients)
-- `provider@demo.com` (`PROVIDER` — assigned `mock-patient-1`, `mock-patient-2` in mock mode, or all 20 Synthea patients via setup script)
-- `staff@demo.com` (`STAFF` — assigned `mock-patient-1` in mock mode, or 10 of 20 Synthea patients via setup script)
+- `provider@demo.com` (`PROVIDER` — assigned all 8 OPD demo patients + `mock-patient-1`, `mock-patient-2` in mock mode, or all 20 Synthea patients via setup script)
+- `staff@demo.com` (`STAFF` — assigned `opd-patient-1`–`opd-patient-4` + `mock-patient-1` in mock mode, or 10 of 20 Synthea patients via setup script)
 - `user@demo.com` (`USER` — no clinical access)
 
 ## Synthetic Test Data (Synthea + Local HAPI FHIR)

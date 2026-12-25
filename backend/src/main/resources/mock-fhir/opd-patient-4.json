@@ -1,0 +1,647 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "total": 20,
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "Patient",
+        "id": "opd-patient-4",
+        "identifier": [
+          {
+            "system": "synthetic-demo",
+            "value": "SYNTH-OPD-004"
+          }
+        ],
+        "active": true,
+        "name": [
+          {
+            "family": "Siddiqui",
+            "given": [
+              "Farhana"
+            ]
+          }
+        ],
+        "gender": "female",
+        "birthDate": "1991-06-19"
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Condition",
+        "id": "opd4-cond-1",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active",
+              "display": "Active"
+            }
+          ]
+        },
+        "verificationStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+              "code": "confirmed",
+              "display": "Confirmed"
+            }
+          ]
+        },
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "195967001",
+              "display": "Bronchial asthma"
+            }
+          ],
+          "text": "Bronchial asthma"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-4"
+        },
+        "onsetDateTime": "2025-07-22T15:00:00Z",
+        "recordedDate": "2025-07-22T15:15:00Z"
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "AllergyIntolerance",
+        "id": "opd4-alg-1",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical",
+              "code": "active",
+              "display": "Active"
+            }
+          ]
+        },
+        "criticality": "low",
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "260147004",
+              "display": "House dust mites"
+            }
+          ],
+          "text": "House dust mites"
+        },
+        "patient": {
+          "reference": "Patient/opd-patient-4"
+        },
+        "recordedDate": "2025-07-22T15:18:00Z",
+        "reaction": [
+          {
+            "manifestation": [
+              {
+                "text": "Wheezing and nasal congestion"
+              }
+            ],
+            "severity": "mild"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "opd4-enc-1",
+        "status": "finished",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "AMB",
+          "display": "ambulatory"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-4"
+        },
+        "period": {
+          "start": "2025-07-22T15:00:00Z",
+          "end": "2025-07-22T15:20:00Z"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "opd4-enc-2",
+        "status": "finished",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "AMB",
+          "display": "ambulatory"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-4"
+        },
+        "period": {
+          "start": "2025-11-18T16:00:00Z",
+          "end": "2025-11-18T16:20:00Z"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "opd4-enc-3",
+        "status": "finished",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "AMB",
+          "display": "ambulatory"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-4"
+        },
+        "period": {
+          "start": "2026-07-14T15:30:00Z",
+          "end": "2026-07-14T15:50:00Z"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "opd4-enc-4",
+        "status": "finished",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "AMB",
+          "display": "ambulatory"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-4"
+        },
+        "period": {
+          "start": "2026-11-20T16:15:00Z",
+          "end": "2026-11-20T16:35:00Z"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd4-obs-spo2-1",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "2708-6",
+              "display": "SpO2"
+            }
+          ],
+          "text": "SpO2"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-4"
+        },
+        "effectiveDateTime": "2025-11-18T16:05:00Z",
+        "valueQuantity": {
+          "value": 96,
+          "unit": "%",
+          "system": "http://unitsofmeasure.org",
+          "code": "%"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd4-obs-spo2-2",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "2708-6",
+              "display": "SpO2"
+            }
+          ],
+          "text": "SpO2"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-4"
+        },
+        "effectiveDateTime": "2026-07-14T15:35:00Z",
+        "valueQuantity": {
+          "value": 97,
+          "unit": "%",
+          "system": "http://unitsofmeasure.org",
+          "code": "%"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd4-obs-spo2-3",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "2708-6",
+              "display": "SpO2"
+            }
+          ],
+          "text": "SpO2"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-4"
+        },
+        "effectiveDateTime": "2026-11-20T16:20:00Z",
+        "valueQuantity": {
+          "value": 98,
+          "unit": "%",
+          "system": "http://unitsofmeasure.org",
+          "code": "%"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd4-obs-pefr-1",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "19935-6",
+              "display": "Peak expiratory flow rate (PEFR)"
+            }
+          ],
+          "text": "Peak expiratory flow rate (PEFR)"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-4"
+        },
+        "effectiveDateTime": "2025-11-18T16:05:00Z",
+        "valueQuantity": {
+          "value": 320,
+          "unit": "L/min",
+          "system": "http://unitsofmeasure.org",
+          "code": "L/min"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd4-obs-pefr-2",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "19935-6",
+              "display": "Peak expiratory flow rate (PEFR)"
+            }
+          ],
+          "text": "Peak expiratory flow rate (PEFR)"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-4"
+        },
+        "effectiveDateTime": "2026-07-14T15:35:00Z",
+        "valueQuantity": {
+          "value": 360,
+          "unit": "L/min",
+          "system": "http://unitsofmeasure.org",
+          "code": "L/min"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd4-obs-pefr-3",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "19935-6",
+              "display": "Peak expiratory flow rate (PEFR)"
+            }
+          ],
+          "text": "Peak expiratory flow rate (PEFR)"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-4"
+        },
+        "effectiveDateTime": "2026-11-20T16:20:00Z",
+        "valueQuantity": {
+          "value": 410,
+          "unit": "L/min",
+          "system": "http://unitsofmeasure.org",
+          "code": "L/min"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd4-obs-hr-1",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "8867-4",
+              "display": "Pulse"
+            }
+          ],
+          "text": "Pulse"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-4"
+        },
+        "effectiveDateTime": "2026-11-20T16:18:00Z",
+        "valueQuantity": {
+          "value": 84,
+          "unit": "/min",
+          "system": "http://unitsofmeasure.org",
+          "code": "/min"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd4-obs-bp-1",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "85354-9",
+              "display": "Blood pressure"
+            }
+          ],
+          "text": "Blood pressure"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-4"
+        },
+        "effectiveDateTime": "2026-11-20T16:18:00Z",
+        "component": [
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "8480-6",
+                  "display": "Systolic blood pressure"
+                }
+              ]
+            },
+            "valueQuantity": {
+              "value": 114,
+              "unit": "mmHg",
+              "system": "http://unitsofmeasure.org",
+              "code": "mm[Hg]"
+            }
+          },
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "8462-4",
+                  "display": "Diastolic blood pressure"
+                }
+              ]
+            },
+            "valueQuantity": {
+              "value": 74,
+              "unit": "mmHg",
+              "system": "http://unitsofmeasure.org",
+              "code": "mm[Hg]"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd4-obs-wbc-1",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "6690-2",
+              "display": "CBC - WBC Count"
+            }
+          ],
+          "text": "CBC - WBC Count"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-4"
+        },
+        "effectiveDateTime": "2026-11-20T16:20:00Z",
+        "valueQuantity": {
+          "value": 8.4,
+          "unit": "10*3/uL",
+          "system": "http://unitsofmeasure.org",
+          "code": "10*3/uL"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "opd4-med-1",
+        "status": "active",
+        "intent": "order",
+        "medicationCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+              "code": "745679",
+              "display": "Salbutamol 100 mcg Metered Dose Inhaler"
+            }
+          ],
+          "text": "Salbutamol 100 mcg Metered Dose Inhaler"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-4"
+        },
+        "authoredOn": "2026-11-20T16:30:00Z",
+        "dosageInstruction": [
+          {
+            "text": "SOS"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "opd4-med-2",
+        "status": "active",
+        "intent": "order",
+        "medicationCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+              "code": "199966",
+              "display": "Montelukast 10 mg Oral Tablet"
+            }
+          ],
+          "text": "Montelukast 10 mg Oral Tablet"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-4"
+        },
+        "authoredOn": "2026-11-20T16:30:00Z",
+        "dosageInstruction": [
+          {
+            "text": "0-0-1"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Appointment",
+        "id": "opd4-appt-1",
+        "status": "fulfilled",
+        "description": "Winter Asthma OPD Check",
+        "start": "2026-11-20T16:15:00Z",
+        "end": "2026-11-20T16:35:00Z",
+        "participant": [
+          {
+            "actor": {
+              "reference": "Patient/opd-patient-4"
+            },
+            "status": "accepted"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Appointment",
+        "id": "opd4-appt-2",
+        "status": "booked",
+        "description": "Asthma Control Follow-up",
+        "start": "2026-12-29T16:00:00Z",
+        "end": "2026-12-29T16:20:00Z",
+        "participant": [
+          {
+            "actor": {
+              "reference": "Patient/opd-patient-4"
+            },
+            "status": "accepted"
+          }
+        ]
+      }
+    }
+  ]
+}

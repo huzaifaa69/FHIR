@@ -1,0 +1,1023 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "total": 31,
+  "entry": [
+    {
+      "resource": {
+        "resourceType": "Patient",
+        "id": "opd-patient-5",
+        "identifier": [
+          {
+            "system": "synthetic-demo",
+            "value": "SYNTH-OPD-005"
+          }
+        ],
+        "active": true,
+        "name": [
+          {
+            "family": "Bollam",
+            "given": [
+              "Venkateshwarlu"
+            ]
+          }
+        ],
+        "gender": "male",
+        "birthDate": "1961-11-03"
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Condition",
+        "id": "opd5-cond-1",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active",
+              "display": "Active"
+            }
+          ]
+        },
+        "verificationStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+              "code": "confirmed",
+              "display": "Confirmed"
+            }
+          ]
+        },
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "433144002",
+              "display": "Chronic kidney disease stage 3"
+            }
+          ],
+          "text": "Chronic kidney disease stage 3"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "onsetDateTime": "2025-05-12T09:00:00Z",
+        "recordedDate": "2025-05-12T09:20:00Z"
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Condition",
+        "id": "opd5-cond-2",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active",
+              "display": "Active"
+            }
+          ]
+        },
+        "verificationStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+              "code": "confirmed",
+              "display": "Confirmed"
+            }
+          ]
+        },
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "44054006",
+              "display": "Type 2 diabetes mellitus"
+            }
+          ],
+          "text": "Type 2 diabetes mellitus"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "onsetDateTime": "2025-05-12T09:00:00Z",
+        "recordedDate": "2025-05-12T09:20:00Z"
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Condition",
+        "id": "opd5-cond-3",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active",
+              "display": "Active"
+            }
+          ]
+        },
+        "verificationStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+              "code": "confirmed",
+              "display": "Confirmed"
+            }
+          ]
+        },
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "59621000",
+              "display": "Essential hypertension"
+            }
+          ],
+          "text": "Essential hypertension"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "onsetDateTime": "2025-05-12T09:00:00Z",
+        "recordedDate": "2025-05-12T09:20:00Z"
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "AllergyIntolerance",
+        "id": "opd5-alg-1",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical",
+              "code": "active",
+              "display": "Active"
+            }
+          ]
+        },
+        "criticality": "high",
+        "code": {
+          "coding": [
+            {
+              "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+              "code": "5640",
+              "display": "Ibuprofen (NSAIDs)"
+            }
+          ],
+          "text": "Ibuprofen (NSAIDs)"
+        },
+        "patient": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "recordedDate": "2025-05-12T09:25:00Z",
+        "reaction": [
+          {
+            "manifestation": [
+              {
+                "text": "Acute kidney injury flare and gastritis"
+              }
+            ],
+            "severity": "moderate"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "opd5-enc-1",
+        "status": "finished",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "AMB",
+          "display": "ambulatory"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "period": {
+          "start": "2025-05-12T09:00:00Z",
+          "end": "2025-05-12T09:20:00Z"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "opd5-enc-2",
+        "status": "finished",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "AMB",
+          "display": "ambulatory"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "period": {
+          "start": "2025-11-08T09:30:00Z",
+          "end": "2025-11-08T09:50:00Z"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "opd5-enc-3",
+        "status": "finished",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "AMB",
+          "display": "ambulatory"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "period": {
+          "start": "2026-05-16T09:15:00Z",
+          "end": "2026-05-16T09:35:00Z"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Encounter",
+        "id": "opd5-enc-4",
+        "status": "finished",
+        "class": {
+          "system": "http://terminology.hl7.org/CodeSystem/v3-ActCode",
+          "code": "AMB",
+          "display": "ambulatory"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "period": {
+          "start": "2026-11-12T09:00:00Z",
+          "end": "2026-11-12T09:20:00Z"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd5-obs-cr-1",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "2160-0",
+              "display": "Serum Creatinine"
+            }
+          ],
+          "text": "Serum Creatinine"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "effectiveDateTime": "2025-05-12T09:05:00Z",
+        "valueQuantity": {
+          "value": 1.55,
+          "unit": "mg/dL",
+          "system": "http://unitsofmeasure.org",
+          "code": "mg/dL"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd5-obs-cr-2",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "2160-0",
+              "display": "Serum Creatinine"
+            }
+          ],
+          "text": "Serum Creatinine"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "effectiveDateTime": "2025-11-08T09:35:00Z",
+        "valueQuantity": {
+          "value": 1.68,
+          "unit": "mg/dL",
+          "system": "http://unitsofmeasure.org",
+          "code": "mg/dL"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd5-obs-cr-3",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "2160-0",
+              "display": "Serum Creatinine"
+            }
+          ],
+          "text": "Serum Creatinine"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "effectiveDateTime": "2026-05-16T09:20:00Z",
+        "valueQuantity": {
+          "value": 1.74,
+          "unit": "mg/dL",
+          "system": "http://unitsofmeasure.org",
+          "code": "mg/dL"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd5-obs-cr-4",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "2160-0",
+              "display": "Serum Creatinine"
+            }
+          ],
+          "text": "Serum Creatinine"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "effectiveDateTime": "2026-11-12T09:05:00Z",
+        "valueQuantity": {
+          "value": 1.82,
+          "unit": "mg/dL",
+          "system": "http://unitsofmeasure.org",
+          "code": "mg/dL"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd5-obs-egfr-1",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "33914-3",
+              "display": "Estimated GFR (eGFR)"
+            }
+          ],
+          "text": "Estimated GFR (eGFR)"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "effectiveDateTime": "2025-05-12T09:05:00Z",
+        "valueQuantity": {
+          "value": 48,
+          "unit": "mL/min/1.73m2",
+          "system": "http://unitsofmeasure.org",
+          "code": "mL/min/1.73m2"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd5-obs-egfr-2",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "33914-3",
+              "display": "Estimated GFR (eGFR)"
+            }
+          ],
+          "text": "Estimated GFR (eGFR)"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "effectiveDateTime": "2025-11-08T09:35:00Z",
+        "valueQuantity": {
+          "value": 44,
+          "unit": "mL/min/1.73m2",
+          "system": "http://unitsofmeasure.org",
+          "code": "mL/min/1.73m2"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd5-obs-egfr-3",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "33914-3",
+              "display": "Estimated GFR (eGFR)"
+            }
+          ],
+          "text": "Estimated GFR (eGFR)"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "effectiveDateTime": "2026-05-16T09:20:00Z",
+        "valueQuantity": {
+          "value": 42,
+          "unit": "mL/min/1.73m2",
+          "system": "http://unitsofmeasure.org",
+          "code": "mL/min/1.73m2"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd5-obs-egfr-4",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "33914-3",
+              "display": "Estimated GFR (eGFR)"
+            }
+          ],
+          "text": "Estimated GFR (eGFR)"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "effectiveDateTime": "2026-11-12T09:05:00Z",
+        "valueQuantity": {
+          "value": 39,
+          "unit": "mL/min/1.73m2",
+          "system": "http://unitsofmeasure.org",
+          "code": "mL/min/1.73m2"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd5-obs-hb-1",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "718-7",
+              "display": "Hemoglobin"
+            }
+          ],
+          "text": "Hemoglobin"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "effectiveDateTime": "2026-05-16T09:20:00Z",
+        "valueQuantity": {
+          "value": 11.2,
+          "unit": "g/dL",
+          "system": "http://unitsofmeasure.org",
+          "code": "g/dL"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd5-obs-hb-2",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "718-7",
+              "display": "Hemoglobin"
+            }
+          ],
+          "text": "Hemoglobin"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "effectiveDateTime": "2026-11-12T09:05:00Z",
+        "valueQuantity": {
+          "value": 10.8,
+          "unit": "g/dL",
+          "system": "http://unitsofmeasure.org",
+          "code": "g/dL"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd5-obs-hba1c-1",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "4548-4",
+              "display": "Hemoglobin A1c"
+            }
+          ],
+          "text": "Hemoglobin A1c"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "effectiveDateTime": "2026-11-12T09:05:00Z",
+        "valueQuantity": {
+          "value": 7.8,
+          "unit": "%",
+          "system": "http://unitsofmeasure.org",
+          "code": "%"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd5-obs-fbs-1",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory",
+                "display": "Laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "1558-6",
+              "display": "Fasting blood glucose (FBS)"
+            }
+          ],
+          "text": "Fasting blood glucose (FBS)"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "effectiveDateTime": "2026-11-12T09:05:00Z",
+        "valueQuantity": {
+          "value": 146,
+          "unit": "mg/dL",
+          "system": "http://unitsofmeasure.org",
+          "code": "mg/dL"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd5-obs-bp-1",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "85354-9",
+              "display": "Blood pressure"
+            }
+          ],
+          "text": "Blood pressure"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "effectiveDateTime": "2026-11-12T09:02:00Z",
+        "component": [
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "8480-6",
+                  "display": "Systolic blood pressure"
+                }
+              ]
+            },
+            "valueQuantity": {
+              "value": 138,
+              "unit": "mmHg",
+              "system": "http://unitsofmeasure.org",
+              "code": "mm[Hg]"
+            }
+          },
+          {
+            "code": {
+              "coding": [
+                {
+                  "system": "http://loinc.org",
+                  "code": "8462-4",
+                  "display": "Diastolic blood pressure"
+                }
+              ]
+            },
+            "valueQuantity": {
+              "value": 84,
+              "unit": "mmHg",
+              "system": "http://unitsofmeasure.org",
+              "code": "mm[Hg]"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Observation",
+        "id": "opd5-obs-wt-1",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs",
+                "display": "Vital Signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "29463-7",
+              "display": "Body Weight"
+            }
+          ],
+          "text": "Body Weight"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "effectiveDateTime": "2026-11-12T09:02:00Z",
+        "valueQuantity": {
+          "value": 71.0,
+          "unit": "kg",
+          "system": "http://unitsofmeasure.org",
+          "code": "kg"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "opd5-med-1",
+        "status": "active",
+        "intent": "order",
+        "medicationCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+              "code": "1100704",
+              "display": "Linagliptin 5 mg Oral Tablet"
+            }
+          ],
+          "text": "Linagliptin 5 mg Oral Tablet"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "authoredOn": "2026-11-12T09:15:00Z",
+        "dosageInstruction": [
+          {
+            "text": "OD"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "opd5-med-2",
+        "status": "active",
+        "intent": "order",
+        "medicationCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+              "code": "199245",
+              "display": "Glimepiride 1 mg Oral Tablet"
+            }
+          ],
+          "text": "Glimepiride 1 mg Oral Tablet"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "authoredOn": "2026-11-12T09:15:00Z",
+        "dosageInstruction": [
+          {
+            "text": "1-0-0 before breakfast"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "opd5-med-3",
+        "status": "active",
+        "intent": "order",
+        "medicationCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+              "code": "313219",
+              "display": "Telmisartan 40 mg Oral Tablet"
+            }
+          ],
+          "text": "Telmisartan 40 mg Oral Tablet"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "authoredOn": "2026-11-12T09:15:00Z",
+        "dosageInstruction": [
+          {
+            "text": "OD"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "opd5-med-4",
+        "status": "active",
+        "intent": "order",
+        "medicationCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+              "code": "197361",
+              "display": "Amlodipine 5 mg Oral Tablet"
+            }
+          ],
+          "text": "Amlodipine 5 mg Oral Tablet"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "authoredOn": "2026-11-12T09:15:00Z",
+        "dosageInstruction": [
+          {
+            "text": "0-0-1"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "opd5-med-5",
+        "status": "active",
+        "intent": "order",
+        "medicationCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+              "code": "617312",
+              "display": "Atorvastatin 10 mg Oral Tablet"
+            }
+          ],
+          "text": "Atorvastatin 10 mg Oral Tablet"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "authoredOn": "2026-11-12T09:15:00Z",
+        "dosageInstruction": [
+          {
+            "text": "0-0-1 at night"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "MedicationRequest",
+        "id": "opd5-med-6",
+        "status": "active",
+        "intent": "order",
+        "medicationCodeableConcept": {
+          "coding": [
+            {
+              "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+              "code": "313002",
+              "display": "Sodium Bicarbonate 500 mg Oral Tablet"
+            }
+          ],
+          "text": "Sodium Bicarbonate 500 mg Oral Tablet"
+        },
+        "subject": {
+          "reference": "Patient/opd-patient-5"
+        },
+        "authoredOn": "2026-11-12T09:15:00Z",
+        "dosageInstruction": [
+          {
+            "text": "1-0-1 after food"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Appointment",
+        "id": "opd5-appt-1",
+        "status": "fulfilled",
+        "description": "Renal & Diabetes OPD Follow-up",
+        "start": "2026-11-12T09:00:00Z",
+        "end": "2026-11-12T09:20:00Z",
+        "participant": [
+          {
+            "actor": {
+              "reference": "Patient/opd-patient-5"
+            },
+            "status": "accepted"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Appointment",
+        "id": "opd5-appt-2",
+        "status": "booked",
+        "description": "Creatinine, eGFR & CBC Review",
+        "start": "2026-12-28T09:30:00Z",
+        "end": "2026-12-28T09:50:00Z",
+        "participant": [
+          {
+            "actor": {
+              "reference": "Patient/opd-patient-5"
+            },
+            "status": "accepted"
+          }
+        ]
+      }
+    }
+  ]
+}
