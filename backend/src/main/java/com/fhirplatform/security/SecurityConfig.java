@@ -1,6 +1,7 @@
 package com.fhirplatform.security;
 
 import com.fhirplatform.security.jwt.JwtAuthenticationFilter;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -19,6 +20,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.authentication.session.NullAuthenticatedSessionStrategy;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -56,10 +58,14 @@ public class SecurityConfig {
         http
             // Enable CORS at the Security filter layer so 401/403 responses include CORS headers
             .cors(Customizer.withDefaults())
-            // Cookie-based SPA CSRF protection (XSRF-TOKEN cookie + X-XSRF-TOKEN header)
+            // Cookie-based SPA CSRF protection (XSRF-TOKEN cookie + X-XSRF-TOKEN header).
+            // Use NullAuthenticatedSessionStrategy because stateless JWT requests have no HTTP session;
+            // the default CsrfAuthenticationStrategy would otherwise wipe and rotate XSRF-TOKEN on every
+            // authenticated GET/POST request, breaking concurrent SPA requests and polling.
             .csrf(csrf -> csrf
                 .csrfTokenRepository(csrfTokenRepository)
                 .csrfTokenRequestHandler(new SpaCsrfTokenRequestHandler())
+                .sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy())
             )
             .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .headers(headers -> headers
@@ -69,6 +75,8 @@ public class SecurityConfig {
 
             // Request authorization rules
             .authorizeHttpRequests(auth -> auth
+                // Allow internal servlet error dispatches so filter-level 403s (e.g., CSRF) are not masked as 401
+                .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 // Public endpoints
                 .requestMatchers(
                     "/api/auth/login",

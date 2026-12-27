@@ -117,9 +117,19 @@ class SecurityIntegrationTest {
         assertThat(refreshCookie).isNotNull();
 
         // 3. Access secured endpoint using ONLY the HttpOnly cookie (no Authorization header)
-        mockMvc.perform(get("/api/auth/me").cookie(accessCookie))
+        //    and verify stateless JWT auth does NOT wipe/rotate the existing XSRF-TOKEN cookie.
+        MvcResult meResult = mockMvc.perform(get("/api/auth/me").cookie(accessCookie, xsrfCookie))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.email").value(email));
+                .andExpect(jsonPath("$.email").value(email))
+                .andReturn();
+        assertThat(meResult.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                .noneMatch(h -> h.startsWith("XSRF-TOKEN="));
+
+        // 3b. Mismatched X-XSRF-TOKEN header on a mutating request is rejected with 403
+        mockMvc.perform(post("/api/auth/logout")
+                        .cookie(accessCookie, refreshCookie, xsrfCookie)
+                        .header("X-XSRF-TOKEN", "wrong-csrf-token"))
+                .andExpect(status().isForbidden());
 
         // 4. Verify newly registered USER has no clinical access
         mockMvc.perform(get("/api/patients").cookie(accessCookie))

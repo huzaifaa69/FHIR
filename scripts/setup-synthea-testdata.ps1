@@ -237,19 +237,22 @@ try {
     exit 1
 }
 
+function Get-CsrfHeaders([Microsoft.PowerShell.Commands.WebRequestSession]$Session) {
+    $cookie = $Session.Cookies.GetCookies([Uri]$AppBaseUrl)["XSRF-TOKEN"]
+    if ($cookie -and $cookie.Value) {
+        return @{ "X-XSRF-TOKEN" = $cookie.Value }
+    }
+    return @{}
+}
+
 function Login-DemoUser([string]$Email) {
     $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
     Invoke-RestMethod -Uri "$AppBaseUrl/api/auth/csrf" -Method Get -WebSession $session | Out-Null
-    $xsrf = $session.Cookies.GetCookies([Uri]$AppBaseUrl)["XSRF-TOKEN"]
-    $csrfHdr = if ($xsrf) { @{ "X-XSRF-TOKEN" = $xsrf.Value } } else { @{} }
     $body = @{ email = $Email; password = "Demo123!" } | ConvertTo-Json
-    $resp = Invoke-RestMethod -Uri "$AppBaseUrl/api/auth/login" -Method Post -WebSession $session -Headers $csrfHdr -ContentType "application/json" -Body $body
-    $xsrfAfter = $session.Cookies.GetCookies([Uri]$AppBaseUrl)["XSRF-TOKEN"]
-    $csrfAfter = if ($xsrfAfter) { @{ "X-XSRF-TOKEN" = $xsrfAfter.Value } } else { @{} }
+    $resp = Invoke-RestMethod -Uri "$AppBaseUrl/api/auth/login" -Method Post -WebSession $session -Headers (Get-CsrfHeaders $session) -ContentType "application/json" -Body $body
     return [pscustomobject]@{
         user    = $resp.user
         session = $session
-        headers = $csrfAfter
     }
 }
 
@@ -258,7 +261,7 @@ $providerAuth = Login-DemoUser "provider@demo.com"
 $staffAuth = Login-DemoUser "staff@demo.com"
 
 # Bulk MPI sync as ADMIN
-$syncResp = Invoke-RestMethod -Uri "$AppBaseUrl/api/patients/sync" -Method Post -WebSession $adminAuth.session -Headers $adminAuth.headers -TimeoutSec 120
+$syncResp = Invoke-RestMethod -Uri "$AppBaseUrl/api/patients/sync" -Method Post -WebSession $adminAuth.session -Headers (Get-CsrfHeaders $adminAuth.session) -TimeoutSec 120
 Write-Host "      Bulk MPI sync response: synced=$($syncResp.synced)"
 
 # Retrieve all synced patients
@@ -273,12 +276,12 @@ $index = 0
 foreach ($p in $patients) {
     $index++
     try {
-        Invoke-RestMethod -Uri "$AppBaseUrl/api/patients/$($p.id)/clinical/sync" -Method Post -WebSession $adminAuth.session -Headers $adminAuth.headers -TimeoutSec 180 | Out-Null
+        Invoke-RestMethod -Uri "$AppBaseUrl/api/patients/$($p.id)/clinical/sync" -Method Post -WebSession $adminAuth.session -Headers (Get-CsrfHeaders $adminAuth.session) -TimeoutSec 180 | Out-Null
 
         # Assign all patients to provider@demo.com and first 10 to staff@demo.com
-        Invoke-RestMethod -Uri "$AppBaseUrl/api/admin/users/$($providerAuth.user.id)/patients/$($p.id)" -Method Post -WebSession $adminAuth.session -Headers $adminAuth.headers | Out-Null
+        Invoke-RestMethod -Uri "$AppBaseUrl/api/admin/users/$($providerAuth.user.id)/patients/$($p.id)" -Method Post -WebSession $adminAuth.session -Headers (Get-CsrfHeaders $adminAuth.session) | Out-Null
         if ($index -le 10) {
-            Invoke-RestMethod -Uri "$AppBaseUrl/api/admin/users/$($staffAuth.user.id)/patients/$($p.id)" -Method Post -WebSession $adminAuth.session -Headers $adminAuth.headers | Out-Null
+            Invoke-RestMethod -Uri "$AppBaseUrl/api/admin/users/$($staffAuth.user.id)/patients/$($p.id)" -Method Post -WebSession $adminAuth.session -Headers (Get-CsrfHeaders $adminAuth.session) | Out-Null
         }
 
         $encsRaw = Invoke-RestMethod -Uri "$AppBaseUrl/api/patients/$($p.id)/clinical/encounters" -WebSession $adminAuth.session
