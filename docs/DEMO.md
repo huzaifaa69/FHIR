@@ -42,15 +42,19 @@ This guide walks through a 10-minute live demonstration of the **FHIR Patient In
 
 ---
 
-### Minutes 1:30 – 4:30 | `opd-patient-1` — Kulkarni, Rameshwar (Chronic OPD, Allergies, Trends & Grounded AI Summary)
+### Minutes 1:30 – 4:30 | `opd-patient-1` — Kulkarni, Rameshwar (Chronic OPD, Allergies, Trends & Patient Snapshot / Clinical Q&A)
 1. Click **`Kulkarni, Rameshwar`** (`opd-patient-1`).
 2. **Header & Allergy Banner**:
    - Point out the top header with **Name**, **Age / DOB**, **Sex**, and **Patient ID** (`opd-patient-1`).
    - Right underneath, highlight the red **Allergies** banner with the high-criticality **Penicillin (high)** chip and recorded reaction (`Generalized skin rash and hives`).
 3. **Summary Tab (default tab)**:
-   - Because `start-demo.ps1` prewarmed `opd-patient-1` first, the cached summary loads immediately with **"From cache"**, **"Generated at <time>"**, and the visible safety disclaimer (*"AI-generated summary. Verify against the source records."*).
-   - Point out that **allergies appear first**, each clinical claim has **source citation chips** (e.g., `AllergyIntolerance/...`, `Condition/...`, `Observation/...`, `MedicationRequest/...`, or `System count`), and any unsupported statement would be marked **Unverified**.
-   - Click **Mark Accurate** to show pilot clinician feedback persistence.
+   - **Patient snapshot** loads immediately with zero LLM wait (100% code-generated from synced database records):
+     - One-line intro at top (`58-year-old male with Type 2 diabetes mellitus and Essential hypertension`) with `Patient` and `Condition` citation chips.
+     - Allergies, active conditions, all active medications with verbatim Indian OPD dosages (`1-0-1 after food`, `OD`, `0-0-1 at night`), total visit count (`Visits: 5 in total, most recent on ...` with `Encounter` + `System count` chips), and the **Latest results** sub-group with real `Observation` chips.
+   - Right below, show **"Ask the AI about this patient"** with the 4 clickable example questions:
+     - Click **`Does the patient have any drug allergies?`** or **`Which medicines is the patient on?`** — returns immediately from deterministic database routing (`Records lookup (code-routed)`) with citation chips, disclaimer, scope note (*"Answers use the most recent records plus all readings of any test named in the question."*), and **Mark Accurate** / **Mark Inaccurate** buttons.
+     - Type **`Does he take any blood thinners?`** — point out that drug-class questions **never** answer yes/no; instead they list all active medications plus *"The record lists these medications; the app cannot determine drug classes, please check against the list."*
+     - Click **`What is the latest HbA1c and earlier values?`** — pulls all recorded HbA1c readings (up to 12, newest first) and runs local Ollama asynchronously with a live elapsed timer, citation chips, and clinician verification buttons. Click **Mark Accurate** to show pilot feedback persistence.
 4. **Vitals and Labs Tab**:
    - Show the zero-dependency inline SVG **trend line charts** for **Hemoglobin A1c** (`8.6 %` → `7.2 %`), **Blood pressure** (dual systolic/diastolic lines: `148/92 mmHg` → `130/82 mmHg`), **Fasting blood glucose (FBS)**, and **Postprandial blood glucose (PPBS)**.
    - Emphasize that values and units are shown **verbatim** as recorded, with **no automated normal/abnormal color-coding or labels**.
@@ -62,17 +66,18 @@ This guide walks through a 10-minute live demonstration of the **FHIR Patient In
 
 ### Minutes 4:30 – 6:00 | `opd-patient-6` — Chintala, Ananya (Sparse Data & `"Not in the record"`)
 1. Go back to **Patients** and open **`Chintala, Ananya`** (`opd-patient-6`).
-2. Show that she has only 1 visit, 3 basic vitals, 0 conditions, 0 allergies, and 0 medications.
-3. On the **Summary** tab, ask a targeted question about data that does not exist (for example: `What are the patient's HbA1c results and current diabetes medications?`) and click **Generate Summary**:
-   - Observe the non-blocking async progress indicator (`Generating summary (can take a few minutes on this computer)...`) with the live elapsed-time counter.
-   - Verify the model refuses to hallucinate and responds with **`Not in the record`** (and `No allergy information recorded`).
+2. Show that **Patient snapshot** loads instantly (`37-year-old female, no active conditions recorded`, `No allergy information recorded`, `No active medications recorded`, 1 visit, 3 basic vitals).
+3. In **"Ask the AI about this patient"**, click **`What is the latest HbA1c and earlier values?`** (or type `What is her HbA1c?`):
+   - Observe the non-blocking async progress indicator (`Answering question (can take a few minutes on this computer)...`) while **Patient snapshot** stays visible above.
+   - Verify the model refuses to hallucinate and responds with exact **`Not in the record`**.
 
 ---
 
 ### Minutes 6:00 – 7:00 | `opd-patient-2` — Nallamothu, Kavitha (Zero Allergies Safety Wording & TSH Trend)
 1. Return to **Patients** and open **`Nallamothu, Kavitha`** (`opd-patient-2`).
-2. Highlight the **Allergies** banner:
+2. Highlight the **Allergies** banner and **Patient snapshot**:
    - Displays **`No allergy information recorded`** — intentionally **never** claiming *"No known allergies"* when no allergy resource exists in FHIR.
+   - Click **`Does the patient have any drug allergies?`** in **"Ask the AI about this patient"** to show the instant verified `"No allergy information recorded"` response.
 3. Click **Vitals and Labs** to show her **TSH** trend (`9.4 mIU/L` → `5.8 mIU/L` → `3.1 mIU/L`), and **Medications** to show `Levothyroxine 50 mcg Oral Tablet` (`once daily on empty stomach`).
 
 ---

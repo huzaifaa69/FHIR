@@ -434,4 +434,51 @@ class AiSummaryStatementParserTest {
                     .isFalse();
         }
     }
+
+    @Test
+    void stripsUnknownBracketTagsAndNormalizesRealMissingInfoFailures() {
+        SourceReference condRef = new SourceReference("Condition", "opd2-cond-1", "2025-02-10");
+        List<SourceReference> noAllergySources = List.of(condRef);
+
+        // Real failure 1: "No allergy information recorded. [Allergies]" -> strips [Allergies], verified=true
+        List<SummaryStatement> algResult = parser.parse("No allergy information recorded. [Allergies]", noAllergySources);
+        assertThat(algResult).hasSize(1);
+        assertThat(algResult.get(0).text()).isEqualTo("No allergy information recorded");
+        assertThat(algResult.get(0).verified()).isTrue();
+        assertThat(algResult.get(0).sources()).isEmpty();
+
+        // Unknown [Records] tag stripped cleanly
+        List<SummaryStatement> recTagResult = parser.parse("Not in the record [Records].", noAllergySources);
+        assertThat(recTagResult).hasSize(1);
+        assertThat(recTagResult.get(0).text()).isEqualTo("Not in the record");
+        assertThat(recTagResult.get(0).verified()).isTrue();
+
+        // Real failure 2: "No information about blood thinners in the record." -> normalized to "Not in the record"
+        List<SummaryStatement> bloodThinnerResult = parser.parse(
+                "No information about blood thinners in the record.", noAllergySources);
+        assertThat(bloodThinnerResult).hasSize(1);
+        assertThat(bloodThinnerResult.get(0).text()).isEqualTo("Not in the record");
+        assertThat(bloodThinnerResult.get(0).verified()).isTrue();
+
+        // All required uncited missing-info phrases normalize to exact "Not in the record"
+        List<String> missingPhrases = List.of(
+                "There is no information about TSH.",
+                "There is no mention of Warfarin.",
+                "HbA1c is not mentioned.",
+                "Vitamin D was not found.",
+                "Insulin is not listed.",
+                "TSH results are not available.",
+                "There is no data on PSA."
+        );
+        for (String phrase : missingPhrases) {
+            List<SummaryStatement> parsed = parser.parse("- " + phrase, noAllergySources);
+            assertThat(parsed)
+                    .withFailMessage("Expected 1 normalized statement for '%s'", phrase)
+                    .hasSize(1);
+            assertThat(parsed.get(0).text())
+                    .withFailMessage("Expected 'Not in the record' for '%s'", phrase)
+                    .isEqualTo("Not in the record");
+            assertThat(parsed.get(0).verified()).isTrue();
+        }
+    }
 }

@@ -55,12 +55,15 @@ public class PatientAiController {
 
         try {
             AiSummaryResponse response = patientAiService.generatePatientSummary(id, username, request);
+            String auditModel = (response.getGeneratedBy() != null && !response.getGeneratedBy().startsWith("Ollama"))
+                    ? response.getGeneratedBy()
+                    : model;
             AiAuditLog auditLog = response.getGenerationMetrics() != null
                     ? aiAuditService.logAiAction(
-                            username, id, "GENERATE_SUMMARY", model, true, null,
+                            username, id, "GENERATE_SUMMARY", auditModel, true, null,
                             response.getSources(), response.getGenerationMetrics())
                     : aiAuditService.logAiAction(
-                            username, id, "GENERATE_SUMMARY", model, true, null, response.getSources());
+                            username, id, "GENERATE_SUMMARY", auditModel, true, null, response.getSources());
             if (auditLog != null) {
                 response.setAuditLogId(auditLog.getId());
             }

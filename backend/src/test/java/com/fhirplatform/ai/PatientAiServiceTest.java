@@ -4,6 +4,7 @@ import com.fhirplatform.ai.PatientContext.SourceReference;
 import com.fhirplatform.ai.dto.AiSummaryRequest;
 import com.fhirplatform.ai.dto.AiSummaryResponse;
 import com.fhirplatform.ai.dto.SummaryStatement;
+import com.fhirplatform.allergy.Allergy;
 import com.fhirplatform.condition.Condition;
 import com.fhirplatform.encounter.Encounter;
 import com.fhirplatform.medication.Medication;
@@ -93,7 +94,7 @@ class PatientAiServiceTest {
     }
 
     @Test
-    void ollamaFailureIsHandled() {
+    void ollamaFailureIsHandledForLlmBackedQuestion() {
         doNothing().when(authorizationService).checkAccess("doctor@clinic.test", patientId);
         when(patientRepository.findById(patientId)).thenReturn(Optional.of(mockPatient));
         when(llmProvider.isAvailable()).thenReturn(true);
@@ -102,13 +103,14 @@ class PatientAiServiceTest {
         when(contextBuilder.buildContext(any(), any(), any(), any(), any(), any(), any())).thenReturn(mockContext);
         when(llmProvider.generateText("Prompt Text")).thenThrow(new LlmProviderException("Service Unavailable"));
 
+        AiSummaryRequest req = new AiSummaryRequest("What is the patient's Hemoglobin A1c?");
         assertThatThrownBy(() -> patientAiService.generatePatientSummary(
-                patientId, "doctor@clinic.test", new AiSummaryRequest()))
+                patientId, "doctor@clinic.test", req))
                 .isInstanceOf(LlmProviderException.class);
     }
 
     @Test
-    void parsesCitedStatementsAndIncludesDisclaimer() {
+    void parsesCitedStatementsForLlmBackedQuestionAndIncludesDisclaimer() {
         doNothing().when(authorizationService).checkAccess("doctor@clinic.test", patientId);
         when(patientRepository.findById(patientId)).thenReturn(Optional.of(mockPatient));
         when(llmProvider.isAvailable()).thenReturn(true);
@@ -120,7 +122,7 @@ class PatientAiServiceTest {
                 .thenReturn("- Blood pressure was 120 mmHg [Observation/obs-1 | 2024-05-01].");
 
         AiSummaryResponse response = patientAiService.generatePatientSummary(
-                patientId, "doctor@clinic.test", new AiSummaryRequest());
+                patientId, "doctor@clinic.test", new AiSummaryRequest("What is the latest blood pressure?"));
 
         verify(clinicalService).getConditions(patientId);
         verify(clinicalService).getAllergies(patientId);
@@ -132,7 +134,7 @@ class PatientAiServiceTest {
     }
 
     @Test
-    void combinesCodeGeneratedRecordsFactsIncludingVisitsAndLatestResultsWithMaxOneAiStatement() {
+    void defaultSnapshotIsFullyCodeGeneratedWithoutCallingLlmWhenFlagIsFalse() {
         PatientAiService realContextService = new PatientAiService(
                 patientRepository,
                 clinicalService,
@@ -142,17 +144,18 @@ class PatientAiServiceTest {
                 llmProvider,
                 auditLogRepository,
                 feedbackRepository,
-                "llama3.1:8b"
+                "llama3.1:8b",
+                false
         );
 
         Instant ts = Instant.parse("2026-11-12T09:00:00Z");
         doNothing().when(authorizationService).checkAccess("doctor@clinic.test", patientId);
         when(patientRepository.findById(patientId)).thenReturn(Optional.of(mockPatient));
-        when(llmProvider.isAvailable()).thenReturn(true);
 
         when(clinicalService.getAllergies(patientId)).thenReturn(List.of());
         when(clinicalService.getConditions(patientId)).thenReturn(List.of(
-                new Condition("c-1", mockPatient, "44054006", "Type 2 diabetes mellitus", "active", "confirmed", ts, ts)
+                new Condition("c-1", mockPatient, "44054006", "Type 2 diabetes mellitus", "active", "confirmed", ts, ts),
+                new Condition("c-2", mockPatient, "59621000", "Essential hypertension", "active", "confirmed", ts, ts)
         ));
         when(clinicalService.getMedications(patientId)).thenReturn(List.of(
                 new Medication("m-1", mockPatient, "active", "order", "1", "Drug A 5 mg", "OD", ts),
@@ -169,46 +172,125 @@ class PatientAiServiceTest {
                 new Observation("o-1", mockPatient, null, "final", "laboratory", "2160-0", "Serum Creatinine", "1.82", "mg/dL", ts)
         ));
 
-        int expectedAge = java.time.Period.between(
-                mockPatient.getBirthDate(), java.time.LocalDate.now(java.time.ZoneOffset.UTC)).getYears();
-        String rawLlm = "- A " + expectedAge + "-year-old male | with Type 2 diabetes mellitus.\n"
-                + "- Second extra statement that must be dropped.";
-        when(llmProvider.generate(anyString())).thenReturn(new LlmGenerationResult(rawLlm, 220, 20, 800L, 8192));
-
         AiSummaryResponse response = realContextService.generatePatientSummary(
                 patientId, "doctor@clinic.test", new AiSummaryRequest());
 
-        List<SummaryStatement> recordStmts = response.getStatements().stream()
-                .filter(s -> SummaryStatement.ORIGIN_RECORDS.equals(s.origin()))
+        // Default snapshot must NOT call Ollama at all
+        verify(llmProvider, never()).isAvailable();
+        verify(llmProvider, never()).generate(anyString());
+        verify(llmProvider, never()).generateText(anyString());
+
+        assertThat(response.getGeneratedBy()).isEqualTo(PatientAiService.GENERATED_BY_SNAPSHOT);
+        assertThat(response.getStatements()).hasSize(6);
+        assertThat(response.getStatements()).allSatisfy(s -> {
+            assertThat(s.origin()).isEqualTo(SummaryStatement.ORIGIN_RECORDS);
+            assertThat(s.verified()).isTrue();
+            assertThat(s.text()).doesNotContain("|");
+        });
+
+        // Index 0: code-generated patient intro with Patient + Condition tags
+        SummaryStatement intro = response.getStatements().get(0);
+        assertThat(intro.text()).endsWith("-year-old male with Type 2 diabetes mellitus and Essential hypertension");
+        assertThat(intro.sources()).containsExactly(
+                new SourceReference("Patient", "fhir-123", "1980-01-01"),
+                new SourceReference("Condition", "c-1", "2026-11-12"),
+                new SourceReference("Condition", "c-2", "2026-11-12")
+        );
+        assertThat(response.getStatements().get(1).text()).isEqualTo("No allergy information recorded");
+        assertThat(response.getStatements().get(3).text()).startsWith("Active medications (6): ");
+        assertThat(response.getStatements().get(4).text()).isEqualTo("Visits: 1 in total, most recent on 2026-11-12");
+        assertThat(response.getStatements().get(5).text()).isEqualTo("Serum Creatinine 1.82 mg/dL on 2026-11-12");
+    }
+
+    @Test
+    void routesDrugClassAndAllergyQuestionsInCodeWithoutCallingLlm() {
+        PatientAiService realContextService = new PatientAiService(
+                patientRepository,
+                clinicalService,
+                authorizationService,
+                new PatientContextBuilder(),
+                new AiSummaryStatementParser(),
+                llmProvider,
+                auditLogRepository,
+                feedbackRepository,
+                "llama3.1:8b",
+                false
+        );
+
+        Instant ts = Instant.parse("2026-11-12T09:00:00Z");
+        doNothing().when(authorizationService).checkAccess("doctor@clinic.test", patientId);
+        when(patientRepository.findById(patientId)).thenReturn(Optional.of(mockPatient));
+        when(clinicalService.getAllergies(patientId)).thenReturn(List.of(
+                new Allergy("alg-1", mockPatient, "7980", "Penicillin", "active", "high", "Hives", ts)
+        ));
+        when(clinicalService.getConditions(patientId)).thenReturn(List.of());
+        when(clinicalService.getMedications(patientId)).thenReturn(List.of(
+                new Medication("m-1", mockPatient, "active", "order", "1", "Metformin 500 mg", "1-0-1 after food", ts)
+        ));
+        when(clinicalService.getEncounters(patientId)).thenReturn(List.of());
+        when(clinicalService.getObservations(patientId)).thenReturn(List.of());
+
+        AiSummaryResponse drugClassResp = realContextService.generatePatientSummary(
+                patientId, "doctor@clinic.test", new AiSummaryRequest("Does he take any blood thinners?"));
+
+        assertThat(drugClassResp.getGeneratedBy()).isEqualTo(PatientAiService.GENERATED_BY_ROUTED);
+        List<SummaryStatement> aiStmts = drugClassResp.getStatements().stream()
+                .filter(s -> SummaryStatement.ORIGIN_AI.equals(s.origin()))
                 .toList();
+        assertThat(aiStmts).hasSize(1);
+        assertThat(aiStmts.get(0).verified()).isTrue();
+        assertThat(aiStmts.get(0).text()).contains("Active medications (1): Metformin 500 mg 1-0-1 after food");
+        assertThat(aiStmts.get(0).text()).contains(ClinicalQuestionRouter.DRUG_CLASS_DISCLAIMER);
+        assertThat(aiStmts.get(0).sources()).extracting(SourceReference::resourceId).containsExactly("m-1");
+
+        verify(llmProvider, never()).isAvailable();
+        verify(llmProvider, never()).generate(anyString());
+        verify(llmProvider, never()).generateText(anyString());
+    }
+
+    @Test
+    void legacyDefaultOverviewFlagStillInvokesLlmWhenExplicitlyEnabled() {
+        PatientAiService legacyEnabledService = new PatientAiService(
+                patientRepository,
+                clinicalService,
+                authorizationService,
+                new PatientContextBuilder(),
+                new AiSummaryStatementParser(),
+                llmProvider,
+                auditLogRepository,
+                feedbackRepository,
+                "llama3.1:8b",
+                true
+        );
+
+        Instant ts = Instant.parse("2026-11-12T09:00:00Z");
+        doNothing().when(authorizationService).checkAccess("doctor@clinic.test", patientId);
+        when(patientRepository.findById(patientId)).thenReturn(Optional.of(mockPatient));
+        when(llmProvider.isAvailable()).thenReturn(true);
+        when(clinicalService.getAllergies(patientId)).thenReturn(List.of());
+        when(clinicalService.getConditions(patientId)).thenReturn(List.of(
+                new Condition("c-1", mockPatient, "44054006", "Type 2 diabetes mellitus", "active", "confirmed", ts, ts)
+        ));
+        when(clinicalService.getMedications(patientId)).thenReturn(List.of());
+        when(clinicalService.getEncounters(patientId)).thenReturn(List.of());
+        when(clinicalService.getObservations(patientId)).thenReturn(List.of());
+
+        int expectedAge = java.time.Period.between(
+                mockPatient.getBirthDate(), java.time.LocalDate.now(java.time.ZoneOffset.UTC)).getYears();
+        when(llmProvider.generate(anyString())).thenReturn(new LlmGenerationResult(
+                "- A " + expectedAge + "-year-old male with Type 2 diabetes mellitus.", 220, 20, 800L, 8192));
+
+        AiSummaryResponse response = legacyEnabledService.generatePatientSummary(
+                patientId, "doctor@clinic.test", new AiSummaryRequest());
+
         List<SummaryStatement> aiStmts = response.getStatements().stream()
                 .filter(s -> SummaryStatement.ORIGIN_AI.equals(s.origin()))
                 .toList();
-
-        assertThat(recordStmts).hasSize(5);
-        assertThat(recordStmts.get(0).text()).isEqualTo("No allergy information recorded");
-        assertThat(recordStmts.get(0).verified()).isTrue();
-        assertThat(recordStmts.get(2).text()).startsWith("Active medications (6): ");
-        assertThat(recordStmts.get(2).text()).contains("Drug A 5 mg OD", "Drug B 10 mg 1-0-1 after food", "Drug F 500 mg BD");
-        assertThat(recordStmts.get(2).sources()).hasSize(6);
-        assertThat(recordStmts.get(3).text()).isEqualTo("Visits: 1 in total, most recent on 2026-11-12");
-        assertThat(recordStmts.get(3).sources()).containsExactly(
-                new SourceReference("Encounter", "e-1", "2026-11-12"),
-                AiSummaryStatementParser.RECORD_COUNTS_SOURCE
-        );
-        assertThat(recordStmts.get(4).text()).isEqualTo("Serum Creatinine 1.82 mg/dL on 2026-11-12");
-        assertThat(recordStmts.get(4).sources()).extracting(SourceReference::resourceId).containsExactly("o-1");
-
-        // AI overview has at most 1 statement with code-attached Patient + matched Condition sources
         assertThat(aiStmts).hasSize(1);
         assertThat(aiStmts.get(0).verified()).isTrue();
         assertThat(aiStmts.get(0).sources()).containsExactly(
                 new SourceReference("Patient", "fhir-123", "1980-01-01"),
                 new SourceReference("Condition", "c-1", "2026-11-12")
         );
-
-        // Records statements always precede AI statement and no statement contains "|"
-        assertThat(response.getStatements().subList(0, 5)).isEqualTo(recordStmts);
-        assertThat(response.getStatements()).allSatisfy(s -> assertThat(s.text()).doesNotContain("|"));
     }
 }

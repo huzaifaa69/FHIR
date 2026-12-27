@@ -91,28 +91,46 @@ Requires role **`STAFF`**, **`PROVIDER`**, or **`ADMIN`** plus patient assignmen
 Requires role **`STAFF`**, **`PROVIDER`**, or **`ADMIN`** plus patient assignment (or `ADMIN`).
 
 ### `POST /api/patients/{id}/ai/summary/start`
-Starts asynchronous AI summary generation or immediately returns a cached summary when the current patient records match the cached `records_hash`.
-- **Request (optional)**: `{ "question": "...", "regenerate": false }` (`regenerate: true` clears the patient's cached summary and queues a fresh run)
-- **Response (`200 OK`, cache hit)**: `{ "status": "ready", "cached": true, "summary": { ..., "cached": true, "generatedAt": "..." }, "generatedAt": "..." }`
-- **Response (`202 Accepted`, queued on single worker thread)**: `{ "status": "pending", "cached": false, "startedAt": "..." }`
-- **Errors**: `403 Forbidden` (generic `"Access is denied"`), `404 Not Found`
+Returns the code-generated **Patient snapshot** immediately (`200 OK`, no LLM call when `ai.default-overview.enabled=false`), answers code-routed clinical questions immediately (`200 OK`), returns cached LLM answers immediately (`200 OK`, `cached=true`), or queues an LLM question job on the single worker thread (`202 Accepted`, `status: "pending"`).
+- **Request (optional)**: `{ "question": "...", "regenerate": false }` (`regenerate: true` refreshes the patient's cached snapshot)
+- **Response (`200 OK`, instant snapshot / code-routed question / cache hit)**: `{ "status": "ready", "cached": true|false, "summary": { ..., "cached": true|false, "generatedAt": "..." }, "generatedAt": "..." }`
+- **Response (`202 Accepted`, queued LLM question)**: `{ "status": "pending", "cached": false, "startedAt": "..." }`
+- **Errors**: `403 Forbidden` (generic `"Access is denied"`, or `code: "CONSENT_REQUIRED"` when pilot consent is required), `404 Not Found`
 
 ### `GET /api/patients/{id}/ai/summary/status`
-Polls background generation status or fetches a ready cached summary for the patient.
+Polls background LLM question status or fetches a ready cached snapshot/answer for the patient.
 - **Query (optional)**: `question`
 - **Response (`200 OK`)**: `{ "status": "pending" | "ready" | "failed" | "idle", "cached": true|false, "summary": ..., "error": ..., "startedAt": ..., "generatedAt": ... }`
 - **Errors**: `403 Forbidden`, `404 Not Found`
 
 ### `POST /api/patients/{id}/ai/summary`
-Synchronous grounded summary generation endpoint (preserved for direct API calls and tests). Each statement in `statements[]` carries `"origin": "records"` (code-generated directly from synced clinical records — allergies, active conditions, active medications, total visits + latest date, and sorted latest numeric results across all database observations — always `verified: true`) or `"origin": "ai"`. When `question` is omitted, the AI overview receives only age, sex, and active condition names, writes 1 introductory sentence (≤25 words) with code-attached `Patient` + matching `Condition` citations, and is checked by the overview safety net (no patient name, no numbers other than age, no time/comparison wording). When `question` is provided, the model answers strictly from the bounded clinical context or returns `"Not in the record"`.
-- **Request (optional)**: `{ "question": "Summarize recent observations" }`
-- **Response (`200 OK`)**:
+Synchronous snapshot and question-answering endpoint (used by evaluation scripts, direct API clients, and tests).
+- **Default snapshot (`question` omitted, `ai.default-overview.enabled=false`)**: Fully code-generated without calling Ollama (`generatedBy: "Records snapshot"`). Every statement carries `"origin": "records"` and `"verified": true`:
+  1. Code-generated one-line patient intro (age, sex, exact active condition names, `Patient` + `Condition` tags)
+  2. Allergies (or exact `"No allergy information recorded"`)
+  3. Active conditions (with onset year)
+  4. Active medications (all active medications with verbatim `dosageInstruction`)
+  5. Total visits and latest visit date (`Encounter` + `System/RECORD COUNTS`)
+  6. Latest numeric results across all database observations (sorted by test name, latest + up to 2 earlier values)
+- **Code-routed questions (`ClinicalQuestionRouter`)**: Allergies, medication-class questions (returns full active medication list + drug-class disclaimer, never yes/no), general medications, conditions/diagnoses, and visit count/date questions are answered directly from the database without calling Ollama (`generatedBy: "Records lookup (code-routed)"`, answer statements carry `"origin": "ai"` and `"verified": true`).
+- **LLM-backed questions**: Other questions (such as lab/vital values, trends, or specific absent drugs/tests) retrieve up to **12** newest readings for any test named in the question in addition to the bounded 20-record context, call local Ollama (`generatedBy: "Ollama (llama3.1:8b)"`), strip unknown bracket tags, validate citations, and normalize uncited missing-data phrases to `"Not in the record"`.
+- **Request (optional)**: `{ "question": "What is the latest HbA1c and earlier values?" }`
+- **Response (`200 OK`, default snapshot example)**:
   ```json
   {
     "auditLogId": "uuid",
     "patientId": "uuid",
-    "summary": "A 65-year-old male with Chronic kidney disease stage 3.",
+    "summary": "65-year-old male with Chronic kidney disease stage 3",
     "statements": [
+      {
+        "text": "65-year-old male with Chronic kidney disease stage 3",
+        "sources": [
+          { "resourceType": "Patient", "resourceId": "opd-patient-5", "date": "1961-11-03" },
+          { "resourceType": "Condition", "resourceId": "opd5-cond-1", "date": "2025-05-12" }
+        ],
+        "verified": true,
+        "origin": "records"
+      },
       {
         "text": "Allergy to Ibuprofen (NSAIDs) (high criticality) — Acute kidney injury flare and gastritis.",
         "sources": [
@@ -155,28 +173,19 @@ Synchronous grounded summary generation endpoint (preserved for direct API calls
         ],
         "verified": true,
         "origin": "records"
-      },
-      {
-        "text": "A 65-year-old male with Chronic kidney disease stage 3.",
-        "sources": [
-          { "resourceType": "Patient", "resourceId": "opd-patient-5", "date": "1961-11-03" },
-          { "resourceType": "Condition", "resourceId": "opd5-cond-1", "date": "2025-05-12" }
-        ],
-        "verified": true,
-        "origin": "ai"
       }
     ],
     "sources": [
       { "resourceType": "Patient", "resourceId": "opd-patient-5", "date": "1961-11-03" },
       { "resourceType": "Observation", "resourceId": "opd5-obs-cr-4", "date": "2026-11-12" }
     ],
-    "generatedBy": "Ollama (llama3.1:8b)",
+    "generatedBy": "Records snapshot",
     "grounded": true,
     "disclaimer": "AI-generated summary. Verify against the source records.",
     "generatedAt": "2026-12-27T09:30:00Z"
   }
   ```
-- **Errors**: `403 Forbidden`, `404 Not Found`, `503 Service Unavailable` (Ollama unreachable or error)
+- **Errors**: `403 Forbidden`, `404 Not Found`, `503 Service Unavailable` (only when an LLM-backed question is asked while Ollama is unreachable)
 
 ### `POST /api/patients/{id}/ai/summary/feedback`
 Records pilot-evaluation clinician accuracy feedback without storing clinical text.

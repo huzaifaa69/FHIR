@@ -100,9 +100,9 @@ class AiSummaryFeedbackIntegrationTest {
 
     @Test
     @WithMockUser(username = "ai-provider@test.com", roles = "PROVIDER")
-    void generatesCitedStatementsLogsNoPhiAndSavesClinicianFeedback() throws Exception {
+    void generatesCodeSnapshotLogsNoPhiAndSavesClinicianFeedback() throws Exception {
         int age1 = java.time.Period.between(LocalDate.of(1970, 1, 1), LocalDate.now(java.time.ZoneOffset.UTC)).getYears();
-        String expectedOverview = "A " + age1 + "-year-old male with no active conditions recorded.";
+        String expectedIntro = age1 + "-year-old male, no active conditions recorded";
         String body = mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary")
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -110,22 +110,22 @@ class AiSummaryFeedbackIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.auditLogId").isNotEmpty())
                 .andExpect(jsonPath("$.disclaimer").value("AI-generated summary. Verify against the source records."))
+                .andExpect(jsonPath("$.generatedBy").value("Records snapshot"))
                 .andExpect(jsonPath("$.statements.length()").value(5))
                 .andExpect(jsonPath("$.statements[0].origin").value("records"))
-                .andExpect(jsonPath("$.statements[0].text").value("No allergy information recorded"))
+                .andExpect(jsonPath("$.statements[0].text").value(expectedIntro))
                 .andExpect(jsonPath("$.statements[0].verified").value(true))
+                .andExpect(jsonPath("$.statements[0].sources[0].resourceType").value("Patient"))
+                .andExpect(jsonPath("$.statements[0].sources[0].resourceId").value("mock-patient-1"))
+                .andExpect(jsonPath("$.statements[0].sources[0].date").value("1970-01-01"))
                 .andExpect(jsonPath("$.statements[1].origin").value("records"))
-                .andExpect(jsonPath("$.statements[1].text").value("No active conditions recorded"))
+                .andExpect(jsonPath("$.statements[1].text").value("No allergy information recorded"))
                 .andExpect(jsonPath("$.statements[2].origin").value("records"))
-                .andExpect(jsonPath("$.statements[2].text").value("No active medications recorded"))
+                .andExpect(jsonPath("$.statements[2].text").value("No active conditions recorded"))
                 .andExpect(jsonPath("$.statements[3].origin").value("records"))
-                .andExpect(jsonPath("$.statements[3].text").value("No visits recorded"))
-                .andExpect(jsonPath("$.statements[4].origin").value("ai"))
-                .andExpect(jsonPath("$.statements[4].text").value(expectedOverview))
-                .andExpect(jsonPath("$.statements[4].verified").value(true))
-                .andExpect(jsonPath("$.statements[4].sources[0].resourceType").value("Patient"))
-                .andExpect(jsonPath("$.statements[4].sources[0].resourceId").value("mock-patient-1"))
-                .andExpect(jsonPath("$.statements[4].sources[0].date").value("1970-01-01"))
+                .andExpect(jsonPath("$.statements[3].text").value("No active medications recorded"))
+                .andExpect(jsonPath("$.statements[4].origin").value("records"))
+                .andExpect(jsonPath("$.statements[4].text").value("No visits recorded"))
                 .andReturn().getResponse().getContentAsString();
 
         JsonNode json = objectMapper.readTree(body);

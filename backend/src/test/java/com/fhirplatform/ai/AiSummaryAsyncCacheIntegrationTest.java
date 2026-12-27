@@ -38,14 +38,17 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /**
- * End-to-end integration tests for async single-worker AI summarization,
- * records_hash cache hit/invalidation, failure non-caching, prewarm, and patient ACL.
+ * End-to-end integration tests for code-generated default snapshots, code-routed Q&A,
+ * async single-worker LLM question answering, records_hash cache hit/invalidation,
+ * failure non-caching, prewarm, and patient ACL.
  * Intentionally NOT @Transactional so the background worker thread sees committed rows.
  */
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class AiSummaryAsyncCacheIntegrationTest {
+
+    private static final String LLM_TEST_QUESTION = "What is the patient's Hemoglobin A1c trend?";
 
     @Autowired
     private MockMvc mockMvc;
@@ -123,25 +126,102 @@ class AiSummaryAsyncCacheIntegrationTest {
 
     @Test
     @WithMockUser(username = "async-provider@test.com", roles = "PROVIDER")
-    void asyncStartPollsToReadyThenServesCacheHitWithoutCallingLlmAgain() throws Exception {
-        CountDownLatch llmStarted = new CountDownLatch(1);
-        CountDownLatch releaseLlm = new CountDownLatch(1);
+    void defaultSnapshotReturnsImmediatelyWithoutLlmCachesAndInvalidatesOnNewObservation() throws Exception {
         int patientAge = java.time.Period.between(
                 patient.getBirthDate(), LocalDate.now(java.time.ZoneOffset.UTC)).getYears();
-        String expectedIntro = "A " + patientAge + "-year-old male with no active conditions recorded.";
+        String expectedIntro = patientAge + "-year-old male, no active conditions recorded";
+
+        // 1. Default snapshot returns 200 ready immediately without calling Ollama (even if Ollama is down)
+        mockMvc.perform(post("/api/patients/" + patient.getId() + "/ai/summary/start")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ready"))
+                .andExpect(jsonPath("$.cached").value(false))
+                .andExpect(jsonPath("$.summary.generatedBy").value("Records snapshot"))
+                .andExpect(jsonPath("$.summary.statements.length()").value(6))
+                .andExpect(jsonPath("$.summary.statements[0].origin").value("records"))
+                .andExpect(jsonPath("$.summary.statements[0].text").value(expectedIntro))
+                .andExpect(jsonPath("$.summary.statements[0].sources[0].resourceType").value("Patient"))
+                .andExpect(jsonPath("$.summary.statements[1].text").value("No allergy information recorded"))
+                .andExpect(jsonPath("$.summary.statements[4].text").value("No visits recorded"))
+                .andExpect(jsonPath("$.summary.statements[5].text").value("Hemoglobin A1c 7.4 % on 2026-10-01"));
+
+        // 2. Second /start hits cache (cached=true)
+        mockMvc.perform(post("/api/patients/" + patient.getId() + "/ai/summary/start")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ready"))
+                .andExpect(jsonPath("$.cached").value(true));
+
+        // 3. Adding a new observation invalidates the snapshot cache
+        observationRepository.save(new Observation(
+                "async-obs-2", patient, null, "final", "laboratory", "4548-4",
+                "Hemoglobin A1c", "6.9", "%", Instant.parse("2026-12-01T10:00:00Z")));
+
+        mockMvc.perform(get("/api/patients/" + patient.getId() + "/ai/summary/status"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("idle"));
+
+        mockMvc.perform(post("/api/patients/" + patient.getId() + "/ai/summary/start")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ready"))
+                .andExpect(jsonPath("$.cached").value(false))
+                .andExpect(jsonPath("$.summary.statements[5].text")
+                        .value("Hemoglobin A1c 6.9 % on 2026-12-01 (earlier: 7.4 on 2026-10-01)"));
+
+        verify(llmProvider, never()).isAvailable();
+        verify(llmProvider, never()).generate(anyString());
+    }
+
+    @Test
+    @WithMockUser(username = "async-provider@test.com", roles = "PROVIDER")
+    void routedQuestionReturnsImmediatelyWithoutCallingLlm() throws Exception {
+        mockMvc.perform(post("/api/patients/" + patient.getId() + "/ai/summary/start")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"Does he take any blood thinners?\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ready"))
+                .andExpect(jsonPath("$.summary.generatedBy").value("Records lookup (code-routed)"))
+                .andExpect(jsonPath("$.summary.auditLogId").isNotEmpty())
+                .andExpect(jsonPath("$.summary.statements[6].origin").value("ai"))
+                .andExpect(jsonPath("$.summary.statements[6].verified").value(true))
+                .andExpect(jsonPath("$.summary.statements[6].text",
+                        containsString(ClinicalQuestionRouter.DRUG_CLASS_DISCLAIMER)));
+
+        verify(llmProvider, never()).isAvailable();
+        verify(llmProvider, never()).generate(anyString());
+    }
+
+    @Test
+    @WithMockUser(username = "async-provider@test.com", roles = "PROVIDER")
+    void asyncQuestionPollsToReadyThenServesCacheHitWithoutCallingLlmAgain() throws Exception {
+        CountDownLatch llmStarted = new CountDownLatch(1);
+        CountDownLatch releaseLlm = new CountDownLatch(1);
 
         when(llmProvider.isAvailable()).thenReturn(true);
         when(llmProvider.generate(anyString())).thenAnswer(inv -> {
             llmStarted.countDown();
             releaseLlm.await(5, TimeUnit.SECONDS);
-            return new LlmGenerationResult(expectedIntro, 240, 18, 900L, 8192);
+            return new LlmGenerationResult(
+                    "- Hemoglobin A1c is 7.4 % on 2026-10-01 [Observation/async-obs-1 | 2026-10-01].",
+                    640, 22, 900L, 8192);
         });
+
+        String reqJson = objectMapper.writeValueAsString(new com.fhirplatform.ai.dto.AiSummaryRequest(LLM_TEST_QUESTION));
 
         // 1. Start returns 202 pending
         mockMvc.perform(post("/api/patients/" + patient.getId() + "/ai/summary/start")
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{}"))
+                        .content(reqJson))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.status").value("pending"))
                 .andExpect(jsonPath("$.cached").value(false))
@@ -150,113 +230,35 @@ class AiSummaryAsyncCacheIntegrationTest {
         assertThat(llmStarted.await(5, TimeUnit.SECONDS)).isTrue();
 
         // 2. Status while running returns pending
-        mockMvc.perform(get("/api/patients/" + patient.getId() + "/ai/summary/status"))
+        mockMvc.perform(get("/api/patients/" + patient.getId() + "/ai/summary/status")
+                        .param("question", LLM_TEST_QUESTION))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("pending"));
 
         // Release worker and poll until ready
         releaseLlm.countDown();
-        JsonNode readyPayload = pollUntilTerminalStatus(patient.getId());
+        JsonNode readyPayload = pollUntilTerminalStatus(patient.getId(), LLM_TEST_QUESTION);
 
         assertThat(readyPayload.get("status").asText()).isEqualTo("ready");
         JsonNode stmts = readyPayload.get("summary").get("statements");
-        assertThat(stmts.size()).isEqualTo(6); // 5 code-generated "records" statements (incl. Visits + Latest results) + 1 "ai" statement
-        assertThat(stmts.get(0).get("origin").asText()).isEqualTo("records");
-        assertThat(stmts.get(0).get("text").asText()).isEqualTo("No allergy information recorded");
-        assertThat(stmts.get(0).get("verified").asBoolean()).isTrue();
-        assertThat(stmts.get(3).get("origin").asText()).isEqualTo("records");
-        assertThat(stmts.get(3).get("text").asText()).isEqualTo("No visits recorded");
-        assertThat(stmts.get(4).get("origin").asText()).isEqualTo("records");
-        assertThat(stmts.get(4).get("text").asText()).isEqualTo("Hemoglobin A1c 7.4 % on 2026-10-01");
-        assertThat(stmts.get(5).get("origin").asText()).isEqualTo("ai");
-        assertThat(stmts.get(5).get("text").asText()).isEqualTo(expectedIntro);
-        assertThat(stmts.get(5).get("verified").asBoolean()).isTrue();
-        assertThat(stmts.get(5).get("sources").get(0).get("resourceType").asText()).isEqualTo("Patient");
-        assertThat(stmts.get(5).get("sources").get(0).get("resourceId").asText()).isEqualTo("async-fhir-1");
-        for (JsonNode s : stmts) {
-            assertThat(s.get("text").asText()).doesNotContain("|");
-        }
+        assertThat(stmts.size()).isEqualTo(7); // 6 code-generated "records" statements + 1 "ai" answer
+        assertThat(stmts.get(6).get("origin").asText()).isEqualTo("ai");
+        assertThat(stmts.get(6).get("text").asText()).isEqualTo("Hemoglobin A1c is 7.4 % on 2026-10-01.");
+        assertThat(stmts.get(6).get("verified").asBoolean()).isTrue();
+        assertThat(stmts.get(6).get("sources").get(0).get("resourceId").asText()).isEqualTo("async-obs-1");
         assertThat(readyPayload.get("summary").get("auditLogId").asText()).isNotBlank();
-        assertThat(readyPayload.get("generatedAt").asText()).isNotBlank();
         assertThat(cacheRepository.findByPatientId(patient.getId())).isPresent();
 
-        // 3. Second /start returns 200 immediately from cache without invoking LLM again
+        // 3. Second /start with same question returns 200 immediately from cache without invoking LLM again
         mockMvc.perform(post("/api/patients/" + patient.getId() + "/ai/summary/start")
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{}"))
+                        .content(reqJson))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ready"))
-                .andExpect(jsonPath("$.cached").value(true))
-                .andExpect(jsonPath("$.summary.cached").value(true))
-                .andExpect(jsonPath("$.summary.generatedAt").isNotEmpty())
-                .andExpect(jsonPath("$.summary.statements[0].origin").value("records"))
-                .andExpect(jsonPath("$.summary.statements[0].text").value("No allergy information recorded"))
-                .andExpect(jsonPath("$.summary.statements[3].origin").value("records"))
-                .andExpect(jsonPath("$.summary.statements[3].text").value("No visits recorded"))
-                .andExpect(jsonPath("$.summary.statements[4].origin").value("records"))
-                .andExpect(jsonPath("$.summary.statements[4].text").value("Hemoglobin A1c 7.4 % on 2026-10-01"))
-                .andExpect(jsonPath("$.summary.statements[5].origin").value("ai"))
-                .andExpect(jsonPath("$.summary.statements[5].text").value(expectedIntro));
-
-        verify(llmProvider, times(1)).generate(anyString());
-    }
-
-    @Test
-    @WithMockUser(username = "async-provider@test.com", roles = "PROVIDER")
-    void addingNewObservationInvalidatesCacheAndTriggersFreshSummary() throws Exception {
-        when(llmProvider.isAvailable()).thenReturn(true);
-        when(llmProvider.generate(anyString()))
-                .thenReturn(new LlmGenerationResult(
-                        "- Hemoglobin A1c is 7.4 % [Observation/async-obs-1 | 2026-10-01].",
-                        1000, 30, 1500L, 8192))
-                .thenReturn(new LlmGenerationResult(
-                        "- Latest Hemoglobin A1c is 6.9 % [Observation/async-obs-2 | 2026-12-01].",
-                        1100, 35, 1600L, 8192));
-
-        // Initial generation + cache population
-        mockMvc.perform(post("/api/patients/" + patient.getId() + "/ai/summary/start")
-                        .with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{}"))
-                .andExpect(status().isAccepted());
-        assertThat(pollUntilTerminalStatus(patient.getId()).get("status").asText()).isEqualTo("ready");
-
-        // Confirm cache hit before data change
-        mockMvc.perform(post("/api/patients/" + patient.getId() + "/ai/summary/start")
-                        .with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{}"))
-                .andExpect(status().isOk())
                 .andExpect(jsonPath("$.cached").value(true));
 
-        // Add a new observation -> records_hash changes, invalidating cache!
-        observationRepository.save(new Observation(
-                "async-obs-2", patient, null, "final", "laboratory", "4548-4",
-                "Hemoglobin A1c", "6.9", "%", Instant.parse("2026-12-01T10:00:00Z")));
-
-        // Status reports idle because cached hash no longer matches current records
-        mockMvc.perform(get("/api/patients/" + patient.getId() + "/ai/summary/status"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("idle"));
-
-        // Starting again misses cache -> 202 pending and calls LLM a second time
-        mockMvc.perform(post("/api/patients/" + patient.getId() + "/ai/summary/start")
-                        .with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{}"))
-                .andExpect(status().isAccepted())
-                .andExpect(jsonPath("$.status").value("pending"));
-
-        JsonNode updated = pollUntilTerminalStatus(patient.getId());
-        assertThat(updated.get("status").asText()).isEqualTo("ready");
-        assertThat(updated.get("summary").get("statements").get(4).get("origin").asText()).isEqualTo("records");
-        assertThat(updated.get("summary").get("statements").get(4).get("text").asText())
-                .isEqualTo("Hemoglobin A1c 6.9 % on 2026-12-01 (earlier: 7.4 on 2026-10-01)");
-        assertThat(updated.get("summary").get("statements").get(5).get("origin").asText()).isEqualTo("ai");
-        assertThat(updated.get("summary").get("statements").get(5).get("text").asText())
-                .isEqualTo("Latest Hemoglobin A1c is 6.9 %.");
-        verify(llmProvider, times(2)).generate(anyString());
+        verify(llmProvider, times(1)).generate(anyString());
     }
 
     @Test
@@ -294,53 +296,18 @@ class AiSummaryAsyncCacheIntegrationTest {
 
     @Test
     @WithMockUser(username = "async-provider@test.com", roles = "PROVIDER")
-    void regenerateFlagClearsPatientCacheAndGeneratesFreshSummary() throws Exception {
-        when(llmProvider.isAvailable()).thenReturn(true);
-        when(llmProvider.generate(anyString()))
-                .thenReturn(new LlmGenerationResult(
-                        "- Hemoglobin A1c is 7.4 % [Observation/async-obs-1 | 2026-10-01].",
-                        1000, 30, 1200L, 8192))
-                .thenReturn(new LlmGenerationResult(
-                        "- Regenerated summary: Hemoglobin A1c 7.4 % [Observation/async-obs-1 | 2026-10-01].",
-                        1000, 35, 1300L, 8192));
-
-        // First generation populates cache
-        mockMvc.perform(post("/api/patients/" + patient.getId() + "/ai/summary/start")
-                        .with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{}"))
-                .andExpect(status().isAccepted());
-        assertThat(pollUntilTerminalStatus(patient.getId()).get("status").asText()).isEqualTo("ready");
-
-        // Regenerate clears cache and returns 202 pending
-        mockMvc.perform(post("/api/patients/" + patient.getId() + "/ai/summary/start")
-                        .with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"regenerate\":true}"))
-                .andExpect(status().isAccepted())
-                .andExpect(jsonPath("$.status").value("pending"));
-
-        JsonNode regenerated = pollUntilTerminalStatus(patient.getId());
-        assertThat(regenerated.get("status").asText()).isEqualTo("ready");
-        assertThat(regenerated.get("summary").get("statements").get(5).get("origin").asText()).isEqualTo("ai");
-        assertThat(regenerated.get("summary").get("statements").get(5).get("text").asText())
-                .isEqualTo("Regenerated summary: Hemoglobin A1c 7.4 %.");
-        verify(llmProvider, times(2)).generate(anyString());
-    }
-
-    @Test
-    @WithMockUser(username = "async-provider@test.com", roles = "PROVIDER")
-    void failedJobReturnsFailedStatusAndIsNeverCached() throws Exception {
+    void failedLlmQuestionReturnsFailedStatusAndIsNeverCached() throws Exception {
         when(llmProvider.isAvailable()).thenReturn(false);
+        String reqJson = objectMapper.writeValueAsString(new com.fhirplatform.ai.dto.AiSummaryRequest(LLM_TEST_QUESTION));
 
         mockMvc.perform(post("/api/patients/" + patient.getId() + "/ai/summary/start")
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{}"))
+                        .content(reqJson))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.status").value("pending"));
 
-        JsonNode failed = pollUntilTerminalStatus(patient.getId());
+        JsonNode failed = pollUntilTerminalStatus(patient.getId(), LLM_TEST_QUESTION);
         assertThat(failed.get("status").asText()).isEqualTo("failed");
         assertThat(failed.get("error").asText()).isEqualTo("AI service is currently unavailable.");
         assertThat(failed.get("summary").isNull()).isTrue();
@@ -377,11 +344,7 @@ class AiSummaryAsyncCacheIntegrationTest {
 
     @Test
     @WithMockUser(username = "async-admin@test.com", roles = "ADMIN")
-    void adminCanPrewarmAllPatientsIntoCache() throws Exception {
-        when(llmProvider.isAvailable()).thenReturn(true);
-        when(llmProvider.generate(anyString())).thenReturn(
-                new LlmGenerationResult("- No allergy information recorded.", 800, 15, 900L, 8192));
-
+    void adminCanPrewarmAllPatientSnapshotsIntoCacheWithoutLlm() throws Exception {
         mockMvc.perform(post("/api/admin/ai/summaries/prewarm")
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -390,8 +353,8 @@ class AiSummaryAsyncCacheIntegrationTest {
                 .andExpect(jsonPath("$.queued").value(2))
                 .andExpect(jsonPath("$.alreadyCached").value(0));
 
-        assertThat(pollUntilTerminalStatus(patient.getId()).get("status").asText()).isEqualTo("ready");
-        assertThat(pollUntilTerminalStatus(secondPatient.getId()).get("status").asText()).isEqualTo("ready");
+        assertThat(pollUntilTerminalStatus(patient.getId(), null).get("status").asText()).isEqualTo("ready");
+        assertThat(pollUntilTerminalStatus(secondPatient.getId(), null).get("status").asText()).isEqualTo("ready");
 
         // Second prewarm detects both are already cached
         mockMvc.perform(post("/api/admin/ai/summaries/prewarm")
@@ -401,12 +364,18 @@ class AiSummaryAsyncCacheIntegrationTest {
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.queued").value(0))
                 .andExpect(jsonPath("$.alreadyCached").value(2));
+
+        verify(llmProvider, never()).generate(anyString());
     }
 
-    private JsonNode pollUntilTerminalStatus(UUID patientId) throws Exception {
+    private JsonNode pollUntilTerminalStatus(UUID patientId, String question) throws Exception {
         long deadline = System.currentTimeMillis() + 5_000L;
         while (System.currentTimeMillis() < deadline) {
-            MvcResult res = mockMvc.perform(get("/api/patients/" + patientId + "/ai/summary/status"))
+            var reqBuilder = get("/api/patients/" + patientId + "/ai/summary/status");
+            if (question != null) {
+                reqBuilder = reqBuilder.param("question", question);
+            }
+            MvcResult res = mockMvc.perform(reqBuilder)
                     .andExpect(status().isOk())
                     .andReturn();
             JsonNode json = objectMapper.readTree(res.getResponse().getContentAsString());

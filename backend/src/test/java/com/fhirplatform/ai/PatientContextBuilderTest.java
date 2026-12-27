@@ -198,7 +198,7 @@ class PatientContextBuilderTest {
         assertThat(prompt).contains("  * Are you a refugee: No\n");
 
         // Question-mode accuracy guardrails
-        assertThat(prompt).contains("respond with exactly: \"Not in the record\"");
+        assertThat(prompt).contains("\"Not in the record\"");
         assertThat(prompt).contains("No allergy information recorded");
         assertThat(prompt).contains("State values, units, and medication dosage text verbatim as stored");
         assertThat(prompt).contains("Copy yes/no answers exactly.");
@@ -262,18 +262,20 @@ class PatientContextBuilderTest {
         assertThat(prompt).contains("--- ALLERGIES ---\nNo allergy information recorded.");
 
         List<SummaryStatement> facts = context.recordFacts();
-        assertThat(facts).hasSize(4);
+        assertThat(facts).hasSize(5);
         assertThat(facts).allSatisfy(s -> {
             assertThat(s.origin()).isEqualTo(SummaryStatement.ORIGIN_RECORDS);
             assertThat(s.verified()).isTrue();
             assertThat(s.text()).doesNotContain("|");
         });
-        assertThat(facts.get(0).text()).isEqualTo("No allergy information recorded");
-        assertThat(facts.get(0).sources()).isEmpty();
-        assertThat(facts.get(1).text()).isEqualTo("No active conditions recorded");
-        assertThat(facts.get(2).text()).isEqualTo("No active medications recorded");
-        assertThat(facts.get(3).text()).isEqualTo("No visits recorded");
-        assertThat(facts.get(3).sources()).isEmpty();
+        assertThat(facts.get(0).text()).endsWith("-year-old female, no active conditions recorded");
+        assertThat(facts.get(0).sources()).extracting(PatientContext.SourceReference::resourceId).containsExactly("p-5");
+        assertThat(facts.get(1).text()).isEqualTo("No allergy information recorded");
+        assertThat(facts.get(1).sources()).isEmpty();
+        assertThat(facts.get(2).text()).isEqualTo("No active conditions recorded");
+        assertThat(facts.get(3).text()).isEqualTo("No active medications recorded");
+        assertThat(facts.get(4).text()).isEqualTo("No visits recorded");
+        assertThat(facts.get(4).sources()).isEmpty();
     }
 
     @Test
@@ -308,7 +310,7 @@ class PatientContextBuilderTest {
         PatientContext context = builder.buildContext(patient, List.of(), List.of(), medications, conditions, allergies, null);
         List<SummaryStatement> facts = context.recordFacts();
 
-        assertThat(facts).hasSize(4);
+        assertThat(facts).hasSize(5);
         assertThat(facts).allSatisfy(s -> {
             assertThat(s.origin()).isEqualTo(SummaryStatement.ORIGIN_RECORDS);
             assertThat(s.verified()).isTrue();
@@ -317,15 +319,22 @@ class PatientContextBuilderTest {
             assertThat(s.text()).doesNotContain("Criticality:");
         });
 
+        // Patient intro at index 0 with Patient + exact active Condition tags
+        SummaryStatement introFact = facts.get(0);
+        assertThat(introFact.text()).endsWith("-year-old male with Chronic kidney disease stage 3 and Type 2 diabetes mellitus");
+        assertThat(introFact.text()).doesNotContain("Acute bronchitis");
+        assertThat(introFact.sources()).extracting(PatientContext.SourceReference::resourceId)
+                .containsExactly("opd-patient-5", "opd5-cond-1", "opd5-cond-2");
+
         // Allergies
-        SummaryStatement allergyFact = facts.get(0);
+        SummaryStatement allergyFact = facts.get(1);
         assertThat(allergyFact.text()).contains("Ibuprofen (NSAIDs)", "high criticality", "Acute kidney injury flare and gastritis");
         assertThat(allergyFact.text()).doesNotContain("Latex");
         assertThat(allergyFact.sources()).extracting(PatientContext.SourceReference::resourceId)
                 .containsExactly("opd5-alg-1");
 
         // Active conditions
-        SummaryStatement conditionFact = facts.get(1);
+        SummaryStatement conditionFact = facts.get(2);
         assertThat(conditionFact.text()).contains("Chronic kidney disease stage 3 (onset 2025)");
         assertThat(conditionFact.text()).contains("Type 2 diabetes mellitus");
         assertThat(conditionFact.text()).doesNotContain("Acute bronchitis");
@@ -333,7 +342,7 @@ class PatientContextBuilderTest {
                 .containsExactly("opd5-cond-1", "opd5-cond-2");
 
         // All 6 active medications in one statement with verbatim dosageInstruction
-        SummaryStatement medFact = facts.get(2);
+        SummaryStatement medFact = facts.get(3);
         assertThat(medFact.text()).startsWith("Active medications (6): ");
         assertThat(medFact.text()).contains("Linagliptin 5 mg Oral Tablet OD");
         assertThat(medFact.text()).contains("Glimepiride 1 mg Oral Tablet 1-0-0 before breakfast");
@@ -643,5 +652,59 @@ class PatientContextBuilderTest {
         assertThat(recordsBlock).doesNotContain("Hemoglobin A1c");
         assertThat(prompt).contains("at most 25 words");
         assertThat(prompt).doesNotContain("RECORD COUNTS");
+    }
+
+    @Test
+    void retrievesAllObservationsForNamedTestUpTo12NewestFirstBeyond20RecordCap() {
+        Patient patient = new Patient("opd-patient-7", "Narasimha", "Gaddam", LocalDate.of(1964, 6, 15), "male");
+        Instant latestBase = Instant.parse("2026-11-25T10:00:00Z");
+
+        List<Observation> observations = new ArrayList<>();
+        // 22 recent vitals that fill the 20-observation general cap
+        for (int i = 0; i < 22; i++) {
+            Instant ts = latestBase.minus(i * 5L, ChronoUnit.DAYS);
+            observations.add(new Observation("bp-" + i, patient, null, "final", "vital-signs", "85354-9",
+                    "Blood pressure", (130 + (i % 5)) + "/82", "mmHg", ts));
+        }
+        // 4 older Hemoglobin A1c readings (ALL outside the 20-observation general cap!)
+        observations.add(new Observation("a1c-4", patient, null, "final", "laboratory", "4548-4",
+                "Hemoglobin A1c", "7.5", "%", Instant.parse("2026-03-18T09:00:00Z")));
+        observations.add(new Observation("a1c-3", patient, null, "final", "laboratory", "4548-4",
+                "Hemoglobin A1c", "7.9", "%", Instant.parse("2025-11-18T09:00:00Z")));
+        observations.add(new Observation("a1c-2", patient, null, "final", "laboratory", "4548-4",
+                "Hemoglobin A1c", "8.4", "%", Instant.parse("2025-07-18T09:00:00Z")));
+        observations.add(new Observation("a1c-1", patient, null, "final", "laboratory", "4548-4",
+                "Hemoglobin A1c", "8.9", "%", Instant.parse("2025-02-10T09:00:00Z")));
+        // Plain Hemoglobin must NOT be matched when question only mentions HbA1c
+        observations.add(new Observation("hb-1", patient, null, "final", "laboratory", "718-7",
+                "Hemoglobin", "13.2", "g/dL", Instant.parse("2025-02-10T09:00:00Z")));
+
+        Collections.shuffle(observations);
+
+        PatientContext a1cContext = builder.buildContext(
+                patient, observations, List.of(), List.of(), "What was the latest HbA1c and what were the earlier values?");
+        String prompt = a1cContext.promptText();
+
+        assertThat(prompt).contains("--- ALL RECORDED READINGS FOR TESTS NAMED IN QUESTION (up to 12 per test, newest first) ---");
+        assertThat(prompt).contains("[Observation/a1c-4 | 2026-03-18] Hemoglobin A1c (laboratory): 7.5 %");
+        assertThat(prompt).contains("[Observation/a1c-3 | 2025-11-18] Hemoglobin A1c (laboratory): 7.9 %");
+        assertThat(prompt).contains("[Observation/a1c-2 | 2025-07-18] Hemoglobin A1c (laboratory): 8.4 %");
+        assertThat(prompt).contains("[Observation/a1c-1 | 2025-02-10] Hemoglobin A1c (laboratory): 8.9 %");
+        // All 4 older HbA1c readings must be in authoritative sourceReferences for citation validation
+        assertThat(a1cContext.sourceReferences())
+                .extracting(PatientContext.SourceReference::resourceId)
+                .contains("a1c-4", "a1c-3", "a1c-2", "a1c-1");
+        assertThat(a1cContext.sourceReferences())
+                .extracting(PatientContext.SourceReference::resourceId)
+                .doesNotContain("hb-1");
+
+        // Asking about BP (22 readings total) caps targeted retrieval at 12 newest first
+        List<Observation> matchedBp = builder.findMatchingQuestionObservations(
+                "Show all BP readings", observations.stream()
+                        .sorted((a, b) -> b.getEffectiveTime().compareTo(a.getEffectiveTime()))
+                        .toList());
+        assertThat(matchedBp).hasSize(12);
+        assertThat(matchedBp.get(0).getFhirId()).isEqualTo("bp-0");
+        assertThat(matchedBp.get(11).getFhirId()).isEqualTo("bp-11");
     }
 }

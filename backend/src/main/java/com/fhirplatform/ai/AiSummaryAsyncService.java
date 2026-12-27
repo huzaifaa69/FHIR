@@ -55,6 +55,7 @@ public class AiSummaryAsyncService {
     private final PatientConsentService consentService;
     private final PatientContextBuilder contextBuilder;
     private final AiSummaryStatementParser statementParser;
+    private final ClinicalQuestionRouter questionRouter;
     private final LlmProvider llmProvider;
     private final AiAuditService aiAuditService;
     private final AiSummaryCacheRepository cacheRepository;
@@ -62,13 +63,23 @@ public class AiSummaryAsyncService {
     private final TransactionTemplate writeTx;
     private final TransactionTemplate readTx;
     private final String model;
+    private final boolean defaultOverviewEnabled;
 
     private final ExecutorService workerExecutor;
-    private final ConcurrentHashMap<UUID, JobState> jobs = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<JobKey, JobState> jobs = new ConcurrentHashMap<>();
 
     public record StartOutcome(boolean cacheHit, AiSummaryStatusResponse response) {}
 
-    private record ContextSnapshot(Patient patient, PatientContext context, String recordsHash) {}
+    private record JobKey(UUID patientId, String questionKey) {}
+
+    private record ContextSnapshot(
+            Patient patient,
+            PatientContext context,
+            String recordsHash,
+            String userQuestion,
+            ClinicalQuestionRouter.RoutedAnswer routedAnswer,
+            boolean requiresLlm
+    ) {}
 
     private static final class JobState {
         final String status; // "pending", "ready", "failed"
@@ -106,23 +117,27 @@ public class AiSummaryAsyncService {
             PatientConsentService consentService,
             PatientContextBuilder contextBuilder,
             AiSummaryStatementParser statementParser,
+            ClinicalQuestionRouter questionRouter,
             LlmProvider llmProvider,
             AiAuditService aiAuditService,
             AiSummaryCacheRepository cacheRepository,
             ObjectMapper objectMapper,
             PlatformTransactionManager transactionManager,
-            @Value("${ollama.model:llama3.1:8b}") String model) {
+            @Value("${ollama.model:llama3.1:8b}") String model,
+            @Value("${ai.default-overview.enabled:false}") boolean defaultOverviewEnabled) {
         this.patientRepository = patientRepository;
         this.clinicalService = clinicalService;
         this.authorizationService = authorizationService;
         this.consentService = consentService;
         this.contextBuilder = contextBuilder;
         this.statementParser = statementParser;
+        this.questionRouter = questionRouter != null ? questionRouter : new ClinicalQuestionRouter();
         this.llmProvider = llmProvider;
         this.aiAuditService = aiAuditService;
         this.cacheRepository = cacheRepository;
         this.objectMapper = objectMapper;
         this.model = model;
+        this.defaultOverviewEnabled = defaultOverviewEnabled;
 
         this.writeTx = new TransactionTemplate(transactionManager);
         this.readTx = new TransactionTemplate(transactionManager);
@@ -147,13 +162,43 @@ public class AiSummaryAsyncService {
         consentService.enforceConsentIfRequired(username, patientId, "AI_SUMMARY");
 
         String userQuestion = request != null ? request.getQuestion() : null;
+        boolean hasQuestion = userQuestion != null && !userQuestion.isBlank();
         boolean regenerate = request != null && request.isRegenerate();
+        JobKey jobKey = new JobKey(patientId, normalizeQuestionKey(userQuestion));
 
         ContextSnapshot snapshot = loadContextSnapshot(patientId, userQuestion);
 
+        // Fast deterministic path (no LLM call): default code-generated snapshot OR code-routed clinical question
+        if (!snapshot.requiresLlm()) {
+            if (!hasQuestion) {
+                if (regenerate) {
+                    clearCacheForPatient(patientId);
+                    jobs.remove(jobKey);
+                } else {
+                    Optional<AiSummaryResponse> cachedOpt = findValidCachedSummary(patientId, snapshot.recordsHash());
+                    if (cachedOpt.isPresent()) {
+                        AiSummaryResponse cached = cachedOpt.get();
+                        cached.setCached(true);
+                        aiAuditService.logAiAction(
+                                username, patientId, "GENERATE_SUMMARY_CACHED", PatientAiService.GENERATED_BY_SNAPSHOT,
+                                true, null, cached.getSources());
+                        return new StartOutcome(true, AiSummaryStatusResponse.ready(cached, true));
+                    }
+                }
+                AiSummaryResponse immediate = buildAndPersistDeterministicResponse(patientId, username, snapshot, true);
+                return new StartOutcome(true, AiSummaryStatusResponse.ready(immediate, false));
+            } else {
+                // Code-routed question: answer immediately without clobbering the patient's default snapshot cache
+                AiSummaryResponse routedResponse = buildAndPersistDeterministicResponse(patientId, username, snapshot, false);
+                return new StartOutcome(true, AiSummaryStatusResponse.ready(routedResponse, false));
+            }
+        }
+
         if (regenerate) {
-            clearCacheForPatient(patientId);
-            jobs.compute(patientId, (id, existing) ->
+            if (!hasQuestion) {
+                clearCacheForPatient(patientId);
+            }
+            jobs.compute(jobKey, (k, existing) ->
                     (existing != null && "pending".equals(existing.status)) ? existing : null);
         } else {
             Optional<AiSummaryResponse> cachedOpt = findValidCachedSummary(patientId, snapshot.recordsHash());
@@ -166,7 +211,7 @@ public class AiSummaryAsyncService {
             }
         }
 
-        return enqueueIfNeeded(patientId, username, snapshot);
+        return enqueueIfNeeded(patientId, jobKey, username, snapshot);
     }
 
     public AiSummaryStatusResponse getSummaryStatus(UUID patientId, String username, String question) {
@@ -177,8 +222,9 @@ public class AiSummaryAsyncService {
 
         ContextSnapshot snapshot = loadContextSnapshot(patientId, question);
         String currentHash = snapshot.recordsHash();
+        JobKey jobKey = new JobKey(patientId, normalizeQuestionKey(question));
 
-        JobState job = jobs.get(patientId);
+        JobState job = jobs.get(jobKey);
         if (job != null) {
             if ("pending".equals(job.status)) {
                 return AiSummaryStatusResponse.pending(job.startedAt);
@@ -230,7 +276,7 @@ public class AiSummaryAsyncService {
                     alreadyCached++;
                     continue;
                 }
-                enqueueIfNeeded(patientId, adminUsername, snapshot);
+                enqueueIfNeeded(patientId, new JobKey(patientId, ""), adminUsername, snapshot);
                 queued++;
                 queuedIds.add(patientId);
             } catch (ResourceNotFoundException e) {
@@ -252,7 +298,7 @@ public class AiSummaryAsyncService {
      * Removes any in-memory job status for a deleted patient so stale summaries cannot linger in memory.
      */
     public void evictPatientState(UUID patientId) {
-        jobs.remove(patientId);
+        jobs.keySet().removeIf(key -> patientId.equals(key.patientId()));
     }
 
     /**
@@ -262,10 +308,10 @@ public class AiSummaryAsyncService {
         jobs.clear();
     }
 
-    private StartOutcome enqueueIfNeeded(UUID patientId, String username, ContextSnapshot snapshot) {
+    private StartOutcome enqueueIfNeeded(UUID patientId, JobKey jobKey, String username, ContextSnapshot snapshot) {
         Instant now = Instant.now();
         AtomicBoolean shouldSubmit = new AtomicBoolean(false);
-        JobState activeState = jobs.compute(patientId, (id, existing) -> {
+        JobState activeState = jobs.compute(jobKey, (k, existing) -> {
             if (existing != null && "pending".equals(existing.status)
                     && snapshot.recordsHash().equals(existing.recordsHash)) {
                 return existing;
@@ -275,14 +321,91 @@ public class AiSummaryAsyncService {
         });
 
         if (shouldSubmit.get()) {
-            workerExecutor.submit(() -> runSummaryJob(patientId, username, snapshot, activeState));
+            workerExecutor.submit(() -> runSummaryJob(patientId, jobKey, username, snapshot, activeState));
         }
 
         return new StartOutcome(false, AiSummaryStatusResponse.pending(activeState.startedAt));
     }
 
-    private void runSummaryJob(UUID patientId, String username, ContextSnapshot snapshot, JobState expectedPending) {
+    private AiSummaryResponse buildAndPersistDeterministicResponse(
+            UUID patientId,
+            String username,
+            ContextSnapshot snapshot,
+            boolean saveToCache) {
+        List<SummaryStatement> recordStatements = snapshot.context().recordFacts() != null
+                ? snapshot.context().recordFacts()
+                : List.of();
+        List<SummaryStatement> statements;
+        String summaryText;
+        String generatedBy;
+        if (snapshot.routedAnswer() != null) {
+            List<SummaryStatement> combined = new ArrayList<>(recordStatements.size() + snapshot.routedAnswer().statements().size());
+            combined.addAll(recordStatements);
+            combined.addAll(snapshot.routedAnswer().statements());
+            statements = List.copyOf(combined);
+            summaryText = snapshot.routedAnswer().summaryText();
+            generatedBy = PatientAiService.GENERATED_BY_ROUTED;
+        } else {
+            statements = List.copyOf(recordStatements);
+            summaryText = recordStatements.isEmpty()
+                    ? AiSummaryStatementParser.NOT_IN_RECORD
+                    : recordStatements.get(0).text();
+            generatedBy = PatientAiService.GENERATED_BY_SNAPSHOT;
+        }
+
+        Instant generatedAt = Instant.now();
+        AiSummaryResponse response = new AiSummaryResponse(
+                null,
+                patientId,
+                summaryText,
+                statements,
+                snapshot.context().sourceReferences(),
+                generatedBy,
+                true,
+                AiSummaryResponse.STANDARD_DISCLAIMER,
+                generatedAt
+        );
+        response.setCached(false);
+
+        writeTx.executeWithoutResult(status -> {
+            AiAuditLog auditLog = aiAuditService.logAiAction(
+                    username, patientId, "GENERATE_SUMMARY", generatedBy, true, null, response.getSources());
+            UUID auditLogId = auditLog != null ? auditLog.getId() : null;
+            response.setAuditLogId(auditLogId);
+
+            if (saveToCache) {
+                String summaryJson = serializeSummary(response);
+                Patient managedPatient = patientRepository.findById(patientId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Patient not found"));
+                AiSummaryCache cacheEntry = cacheRepository.findByPatientId(patientId)
+                        .map(existing -> {
+                            existing.setRecordsHash(snapshot.recordsHash());
+                            existing.setSummaryJson(summaryJson);
+                            existing.setAuditLogId(auditLogId);
+                            existing.setCreatedAt(generatedAt);
+                            return existing;
+                        })
+                        .orElseGet(() -> new AiSummaryCache(
+                                managedPatient, snapshot.recordsHash(), summaryJson, auditLogId, generatedAt));
+                cacheRepository.save(cacheEntry);
+            }
+        });
+
+        return response;
+    }
+
+    private void runSummaryJob(UUID patientId, JobKey jobKey, String username, ContextSnapshot snapshot, JobState expectedPending) {
         try {
+            if (!snapshot.requiresLlm()) {
+                boolean saveToCache = snapshot.routedAnswer() == null;
+                AiSummaryResponse response = buildAndPersistDeterministicResponse(patientId, username, snapshot, saveToCache);
+                jobs.compute(jobKey, (k, current) ->
+                        current == expectedPending
+                                ? JobState.ready(snapshot.recordsHash(), expectedPending.startedAt, response)
+                                : current);
+                return;
+            }
+
             if (!llmProvider.isAvailable()) {
                 throw new LlmProviderException("AI service is currently unavailable.");
             }
@@ -358,7 +481,7 @@ public class AiSummaryAsyncService {
                 cacheRepository.save(cacheEntry);
             });
 
-            jobs.compute(patientId, (id, current) ->
+            jobs.compute(jobKey, (k, current) ->
                     current == expectedPending
                             ? JobState.ready(snapshot.recordsHash(), expectedPending.startedAt, response)
                             : current);
@@ -368,14 +491,14 @@ public class AiSummaryAsyncService {
             String genericMsg = "AI service is currently unavailable.".equals(e.getMessage())
                     ? e.getMessage()
                     : "AI service is currently unavailable.";
-            jobs.compute(patientId, (id, current) ->
+            jobs.compute(jobKey, (k, current) ->
                     current == expectedPending
                             ? JobState.failed(snapshot.recordsHash(), expectedPending.startedAt, genericMsg)
                             : current);
         } catch (Exception e) {
             log.error("Async AI summary failed unexpectedly for patientId={}: {}", patientId, e.getMessage());
             safeLogFailure(username, patientId, "Unexpected Error");
-            jobs.compute(patientId, (id, current) ->
+            jobs.compute(jobKey, (k, current) ->
                     current == expectedPending
                             ? JobState.failed(snapshot.recordsHash(), expectedPending.startedAt,
                                     "AI summary generation failed. Please try again.")
@@ -402,11 +525,22 @@ public class AiSummaryAsyncService {
             List<Condition> conditions = clinicalService.getConditions(patientId);
             List<Allergy> allergies = clinicalService.getAllergies(patientId);
 
+            boolean hasQuestion = userQuestion != null && !userQuestion.isBlank();
+            ClinicalQuestionRouter.RoutedAnswer routed = hasQuestion
+                    ? questionRouter.tryRoute(userQuestion, allergies, conditions, medications, encounters, observations)
+                            .orElse(null)
+                    : null;
+            boolean requiresLlm = hasQuestion ? (routed == null) : defaultOverviewEnabled;
+
             PatientContext context = contextBuilder.buildContext(
                     patient, observations, encounters, medications, conditions, allergies, userQuestion);
             String hash = computeRecordsHash(context);
-            return new ContextSnapshot(patient, context, hash);
+            return new ContextSnapshot(patient, context, hash, userQuestion, routed, requiresLlm);
         });
+    }
+
+    private String normalizeQuestionKey(String question) {
+        return question == null ? "" : question.trim();
     }
 
     private Optional<AiSummaryResponse> findValidCachedSummary(UUID patientId, String expectedHash) {
@@ -462,7 +596,7 @@ public class AiSummaryAsyncService {
 
     String computeRecordsHash(PatientContext context) {
         StringBuilder payload = new StringBuilder();
-        payload.append(model).append("\n");
+        payload.append(model).append("|defaultOverview=").append(defaultOverviewEnabled).append("\n");
         if (context != null) {
             if (context.promptText() != null) {
                 payload.append(context.promptText());

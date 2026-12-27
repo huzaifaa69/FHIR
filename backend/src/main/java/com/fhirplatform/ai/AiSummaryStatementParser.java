@@ -22,11 +22,13 @@ public class AiSummaryStatementParser {
     public static final String NOT_IN_RECORD = "Not in the record";
     public static final String NO_ALLERGY_INFO_RECORDED = "No allergy information recorded";
     public static final int DEFAULT_MAX_AI_STATEMENTS = 1;
-    public static final int DEFAULT_MAX_QUESTION_STATEMENTS = 4;
+    public static final int DEFAULT_MAX_QUESTION_STATEMENTS = 12;
     public static final String RECORD_COUNTS_TYPE = "System";
     public static final String RECORD_COUNTS_ID = "RECORD COUNTS";
     public static final SourceReference RECORD_COUNTS_SOURCE =
             new SourceReference(RECORD_COUNTS_TYPE, RECORD_COUNTS_ID, null);
+
+    private static final Set<String> PRESERVED_SURVEY_BRACKETS = Set.of("prapare", "phenx", "#", "/a");
 
     private static final Pattern BRACKET_CITATION = Pattern.compile("\\[([^\\]]+)]");
     private static final Pattern LEADING_BULLET = Pattern.compile("^\\s*(?:[-*•]|\\d+[.)])\\s+");
@@ -96,6 +98,13 @@ public class AiSummaryStatementParser {
                     + "does not contain enough information|"
                     + "does not contain (?:any )?information|"
                     + "no information (?:is )?(?:available|found|provided|recorded)|"
+                    + "no information (?:about|on|regarding|for)\\b|"
+                    + "no mention of\\b|"
+                    + "\\bnot mentioned\\b|"
+                    + "\\bnot found\\b|"
+                    + "\\bnot listed\\b|"
+                    + "\\bnot available\\b|"
+                    + "no data (?:on|about|for|available|found|recorded)\\b|"
                     + "not (?:found|mentioned|available|provided|documented|recorded) in (?:the )?(?:available )?(?:patient )?records?|"
                     + "cannot find|"
                     + "unable to find|"
@@ -132,7 +141,7 @@ public class AiSummaryStatementParser {
             boolean strippedAnyBracket = false;
             while (matcher.find()) {
                 String content = matcher.group(1);
-                if (looksLikeCitationAttempt(content) || content.toLowerCase(Locale.ROOT).contains("record counts")) {
+                if (!isPreservedSurveyBracket(content)) {
                     matcher.appendReplacement(stripped, "");
                     strippedAnyBracket = true;
                 } else {
@@ -304,8 +313,8 @@ public class AiSummaryStatementParser {
                     // Strip validated citation brackets from display text (sources are rendered cleanly as tags)
                     matcher.appendReplacement(cleaned, "");
                     strippedCitation = true;
-                } else if (looksLikeCitationAttempt(bracketContent)) {
-                    // Strip unverified/hallucinated citation tags so the LLM cannot invent fake source IDs
+                } else if (!isPreservedSurveyBracket(bracketContent)) {
+                    // Strip unverified/hallucinated citation tags and unknown section tags like [Allergies] or [Records]
                     matcher.appendReplacement(cleaned, "");
                     strippedCitation = true;
                 } else {
@@ -336,8 +345,12 @@ public class AiSummaryStatementParser {
 
             // 3. Lines WITHOUT validated citations: allow mandated no-allergy fallback only when no allergy records exist
             String normalizedNoPunct = statementText.replaceAll("[.!?]+$", "").trim();
-            if (!hasAllergySources && NO_ALLERGY_INFO_RECORDED.equalsIgnoreCase(normalizedNoPunct)) {
-                statements.add(SummaryStatement.fromAi(NO_ALLERGY_INFO_RECORDED, List.of(), true));
+            if (NO_ALLERGY_INFO_RECORDED.equalsIgnoreCase(normalizedNoPunct)) {
+                if (!hasAllergySources) {
+                    statements.add(SummaryStatement.fromAi(NO_ALLERGY_INFO_RECORDED, List.of(), true));
+                } else {
+                    statements.add(SummaryStatement.fromAi(statementText, List.of(), false));
+                }
                 continue;
             }
 
@@ -448,17 +461,10 @@ public class AiSummaryStatementParser {
         return found;
     }
 
-    private boolean looksLikeCitationAttempt(String bracketContent) {
-        String lower = bracketContent.toLowerCase(Locale.ROOT);
-        return lower.contains("patient/")
-                || lower.contains("observation/")
-                || lower.contains("encounter/")
-                || lower.contains("medicationrequest/")
-                || lower.contains("medication/")
-                || lower.contains("appointment/")
-                || lower.contains("condition/")
-                || lower.contains("allergyintolerance/")
-                || lower.contains("allergy/")
-                || lower.contains("source:");
+    private boolean isPreservedSurveyBracket(String bracketContent) {
+        if (bracketContent == null) {
+            return false;
+        }
+        return PRESERVED_SURVEY_BRACKETS.contains(bracketContent.trim().toLowerCase(Locale.ROOT));
     }
 }

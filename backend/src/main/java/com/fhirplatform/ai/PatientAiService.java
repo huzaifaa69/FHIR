@@ -21,10 +21,14 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
 public class PatientAiService {
+
+    public static final String GENERATED_BY_SNAPSHOT = "Records snapshot";
+    public static final String GENERATED_BY_ROUTED = "Records lookup (code-routed)";
 
     private final PatientRepository patientRepository;
     private final ClinicalService clinicalService;
@@ -32,10 +36,12 @@ public class PatientAiService {
     private final PatientConsentService consentService;
     private final PatientContextBuilder contextBuilder;
     private final AiSummaryStatementParser statementParser;
+    private final ClinicalQuestionRouter questionRouter;
     private final LlmProvider llmProvider;
     private final AiAuditLogRepository auditLogRepository;
     private final AiSummaryFeedbackRepository feedbackRepository;
     private final String model;
+    private final boolean defaultOverviewEnabled;
 
     @Autowired
     public PatientAiService(
@@ -45,20 +51,24 @@ public class PatientAiService {
             PatientConsentService consentService,
             PatientContextBuilder contextBuilder,
             AiSummaryStatementParser statementParser,
+            ClinicalQuestionRouter questionRouter,
             LlmProvider llmProvider,
             AiAuditLogRepository auditLogRepository,
             AiSummaryFeedbackRepository feedbackRepository,
-            @Value("${ollama.model:llama3.1:8b}") String model) {
+            @Value("${ollama.model:llama3.1:8b}") String model,
+            @Value("${ai.default-overview.enabled:false}") boolean defaultOverviewEnabled) {
         this.patientRepository = patientRepository;
         this.clinicalService = clinicalService;
         this.authorizationService = authorizationService;
         this.consentService = consentService;
         this.contextBuilder = contextBuilder;
         this.statementParser = statementParser;
+        this.questionRouter = questionRouter != null ? questionRouter : new ClinicalQuestionRouter();
         this.llmProvider = llmProvider;
         this.auditLogRepository = auditLogRepository;
         this.feedbackRepository = feedbackRepository;
         this.model = model;
+        this.defaultOverviewEnabled = defaultOverviewEnabled;
     }
 
     public PatientAiService(
@@ -72,7 +82,24 @@ public class PatientAiService {
             AiSummaryFeedbackRepository feedbackRepository,
             String model) {
         this(patientRepository, clinicalService, authorizationService, null, contextBuilder,
-                statementParser, llmProvider, auditLogRepository, feedbackRepository, model);
+                statementParser, new ClinicalQuestionRouter(), llmProvider, auditLogRepository,
+                feedbackRepository, model, false);
+    }
+
+    public PatientAiService(
+            PatientRepository patientRepository,
+            ClinicalService clinicalService,
+            PatientAuthorizationService authorizationService,
+            PatientContextBuilder contextBuilder,
+            AiSummaryStatementParser statementParser,
+            LlmProvider llmProvider,
+            AiAuditLogRepository auditLogRepository,
+            AiSummaryFeedbackRepository feedbackRepository,
+            String model,
+            boolean defaultOverviewEnabled) {
+        this(patientRepository, clinicalService, authorizationService, null, contextBuilder,
+                statementParser, new ClinicalQuestionRouter(), llmProvider, auditLogRepository,
+                feedbackRepository, model, defaultOverviewEnabled);
     }
 
     @Transactional(readOnly = true)
@@ -89,29 +116,71 @@ public class PatientAiService {
         Patient patient = patientRepository.findById(patientId)
                 .orElseThrow(() -> new ResourceNotFoundException("Patient not found"));
 
-        // 3. Verify LLM availability
-        if (!llmProvider.isAvailable()) {
-            throw new LlmProviderException("AI service is currently unavailable.");
-        }
-
-        // 4. Retrieve Clinical Data
+        // 3. Retrieve Clinical Data
         List<Observation> observations = clinicalService.getObservations(patientId);
         List<Encounter> encounters = clinicalService.getEncounters(patientId);
         List<Medication> medications = clinicalService.getMedications(patientId);
         List<Condition> conditions = clinicalService.getConditions(patientId);
         List<Allergy> allergies = clinicalService.getAllergies(patientId);
 
-        // 5. Build Context (Bounded Data with record type + id + date citation tags)
+        // 4. Build Context (code-generated snapshot facts + bounded prompt / targeted test retrieval)
         String userQuestion = request != null ? request.getQuestion() : null;
+        boolean hasQuestion = userQuestion != null && !userQuestion.isBlank();
         PatientContext context = contextBuilder.buildContext(
                 patient, observations, encounters, medications, conditions, allergies, userQuestion);
+        List<SummaryStatement> recordStatements = context.recordFacts() != null ? context.recordFacts() : List.of();
 
-        // 6. Generate Text (and capture token/latency metadata when available)
+        // 5a. Default snapshot without LLM when ai.default-overview.enabled=false (default)
+        if (!hasQuestion && !defaultOverviewEnabled) {
+            String summaryText = recordStatements.isEmpty()
+                    ? AiSummaryStatementParser.NOT_IN_RECORD
+                    : recordStatements.get(0).text();
+            return new AiSummaryResponse(
+                    null,
+                    patientId,
+                    summaryText,
+                    List.copyOf(recordStatements),
+                    context.sourceReferences(),
+                    GENERATED_BY_SNAPSHOT,
+                    true,
+                    AiSummaryResponse.STANDARD_DISCLAIMER,
+                    Instant.now()
+            );
+        }
+
+        // 5b. Deterministic code-routed clinical question answering BEFORE any LLM call
+        if (hasQuestion) {
+            Optional<ClinicalQuestionRouter.RoutedAnswer> routedOpt = questionRouter.tryRoute(
+                    userQuestion, allergies, conditions, medications, encounters, observations);
+            if (routedOpt.isPresent()) {
+                ClinicalQuestionRouter.RoutedAnswer routed = routedOpt.get();
+                List<SummaryStatement> statements = new ArrayList<>(recordStatements.size() + routed.statements().size());
+                statements.addAll(recordStatements);
+                statements.addAll(routed.statements());
+                return new AiSummaryResponse(
+                        null,
+                        patientId,
+                        routed.summaryText(),
+                        List.copyOf(statements),
+                        context.sourceReferences(),
+                        GENERATED_BY_ROUTED,
+                        true,
+                        AiSummaryResponse.STANDARD_DISCLAIMER,
+                        Instant.now()
+                );
+            }
+        }
+
+        // 6. Verify LLM availability only when an LLM call is actually required
+        if (!llmProvider.isAvailable()) {
+            throw new LlmProviderException("AI service is currently unavailable.");
+        }
+
+        // 7. Generate Text (and capture token/latency metadata when available)
         LlmGenerationResult generation = llmProvider.generate(context.promptText());
         String llmResponse = generation != null ? generation.text() : llmProvider.generateText(context.promptText());
 
-        // 7. Combine deterministic code-generated facts ("records") with parsed AI overview or Q&A answer ("ai")
-        List<SummaryStatement> recordStatements = context.recordFacts() != null ? context.recordFacts() : List.of();
+        // 8. Combine deterministic code-generated snapshot facts ("records") with parsed LLM answer ("ai")
         List<SummaryStatement> aiStatements = context.isOverviewMode()
                 ? statementParser.parseOverview(llmResponse, context.overviewMetadata())
                 : statementParser.parse(llmResponse, context.sourceReferences(), AiSummaryStatementParser.DEFAULT_MAX_QUESTION_STATEMENTS);

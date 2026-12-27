@@ -4,6 +4,12 @@ public class AiSummaryRequest {
     private String question;
     private boolean regenerate;
 
+    public AiSummaryRequest() {}
+
+    public AiSummaryRequest(String question) {
+        this.question = question;
+    }
+
     public String getQuestion() {
         return question;
     }

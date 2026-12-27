@@ -95,13 +95,15 @@ fhir:
 # ---------- AI / Ollama ----------
 ai:
   max-records-per-type: ${AI_MAX_RECORDS_PER_TYPE:20}
+  default-overview:
+    enabled: ${AI_DEFAULT_OVERVIEW_ENABLED:false}
 
 ollama:
   base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
   model: ${OLLAMA_MODEL:llama3.1:8b}
   temperature: ${OLLAMA_TEMPERATURE:0.1}
   num-ctx: ${OLLAMA_NUM_CTX:8192}
-  num-predict: ${OLLAMA_NUM_PREDICT:150}
+  num-predict: ${OLLAMA_NUM_PREDICT:350}
 
 # ---------- OpenAPI ----------
 springdoc:
