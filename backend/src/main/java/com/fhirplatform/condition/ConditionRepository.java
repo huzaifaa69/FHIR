@@ -9,4 +9,5 @@ import java.util.UUID;
 public interface ConditionRepository extends JpaRepository<Condition, UUID> {
     Optional<Condition> findByFhirId(String fhirId);
     List<Condition> findByPatientIdOrderByRecordedDateDesc(UUID patientId);
+    void deleteByPatientId(UUID patientId);
 }

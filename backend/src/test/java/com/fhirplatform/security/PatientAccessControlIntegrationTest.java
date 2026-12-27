@@ -21,6 +21,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -103,10 +104,10 @@ class PatientAccessControlIntegrationTest {
                 .andExpect(status().isForbidden())
                 .andExpect(content().string(not(containsString("mock-patient-1"))));
 
-        mockMvc.perform(post("/api/patients/fhir/mock-patient-1/sync"))
+        mockMvc.perform(post("/api/patients/fhir/mock-patient-1/sync").with(csrf()))
                 .andExpect(status().isForbidden());
 
-        mockMvc.perform(post("/api/patients/sync"))
+        mockMvc.perform(post("/api/patients/sync").with(csrf()))
                 .andExpect(status().isForbidden());
 
         // Clinical endpoints return 403
@@ -122,11 +123,12 @@ class PatientAccessControlIntegrationTest {
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/allergies"))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(post("/api/patients/" + patient1.getId() + "/clinical/sync"))
+        mockMvc.perform(post("/api/patients/" + patient1.getId() + "/clinical/sync").with(csrf()))
                 .andExpect(status().isForbidden());
 
         // AI summary returns 403 without leaking patient info
         mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isForbidden())
@@ -151,10 +153,10 @@ class PatientAccessControlIntegrationTest {
         mockMvc.perform(get("/api/patients/fhir/mock-patient-1"))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(post("/api/patients/fhir/mock-patient-1/sync"))
+        mockMvc.perform(post("/api/patients/fhir/mock-patient-1/sync").with(csrf()))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(post("/api/patients/" + patient1.getId() + "/clinical/sync"))
+        mockMvc.perform(post("/api/patients/" + patient1.getId() + "/clinical/sync").with(csrf()))
                 .andExpect(status().isOk());
         mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/encounters"))
                 .andExpect(status().isOk());
@@ -170,6 +172,7 @@ class PatientAccessControlIntegrationTest {
                 .andExpect(status().isOk());
 
         mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isOk());
@@ -184,6 +187,7 @@ class PatientAccessControlIntegrationTest {
         mockMvc.perform(get("/api/patients/" + patient2.getId() + "/clinical/allergies"))
                 .andExpect(status().isForbidden());
         mockMvc.perform(post("/api/patients/" + patient2.getId() + "/ai/summary")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isForbidden());
@@ -201,9 +205,9 @@ class PatientAccessControlIntegrationTest {
                     .andExpect(status().isOk());
             mockMvc.perform(get("/api/patients/fhir/" + p.getFhirId()))
                     .andExpect(status().isOk());
-            mockMvc.perform(post("/api/patients/fhir/" + p.getFhirId() + "/sync"))
+            mockMvc.perform(post("/api/patients/fhir/" + p.getFhirId() + "/sync").with(csrf()))
                     .andExpect(status().isOk());
-            mockMvc.perform(post("/api/patients/" + p.getId() + "/clinical/sync"))
+            mockMvc.perform(post("/api/patients/" + p.getId() + "/clinical/sync").with(csrf()))
                     .andExpect(status().isOk());
             mockMvc.perform(get("/api/patients/" + p.getId() + "/clinical/encounters"))
                     .andExpect(status().isOk());
@@ -218,7 +222,8 @@ class PatientAccessControlIntegrationTest {
             mockMvc.perform(get("/api/patients/" + p.getId() + "/clinical/allergies"))
                     .andExpect(status().isOk());
             mockMvc.perform(post("/api/patients/" + p.getId() + "/ai/summary")
-                            .contentType(MediaType.APPLICATION_JSON)
+                            .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
                             .content("{}"))
                     .andExpect(status().isOk());
         }
@@ -238,6 +243,7 @@ class PatientAccessControlIntegrationTest {
         mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/allergies"))
                 .andExpect(status().isForbidden());
         mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isForbidden());
@@ -246,21 +252,21 @@ class PatientAccessControlIntegrationTest {
     @Test
     @WithMockUser(username = "acl-admin@test.com", roles = "ADMIN")
     void adminCanAssignAndUnassignPatients() throws Exception {
-        mockMvc.perform(post("/api/admin/users/" + unassignedStaff.getId() + "/patients/" + patient1.getId()))
+        mockMvc.perform(post("/api/admin/users/" + unassignedStaff.getId() + "/patients/" + patient1.getId()).with(csrf()))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.userId").value(unassignedStaff.getId().toString()))
                 .andExpect(jsonPath("$.patientId").value(patient1.getId().toString()));
 
-        mockMvc.perform(delete("/api/admin/users/" + unassignedStaff.getId() + "/patients/" + patient1.getId()))
+        mockMvc.perform(delete("/api/admin/users/" + unassignedStaff.getId() + "/patients/" + patient1.getId()).with(csrf()))
                 .andExpect(status().isNoContent());
     }
 
     @Test
     @WithMockUser(username = "acl-assigned-staff@test.com", roles = "STAFF")
     void nonAdminCannotAssignOrUnassignPatients() throws Exception {
-        mockMvc.perform(post("/api/admin/users/" + unassignedStaff.getId() + "/patients/" + patient1.getId()))
+        mockMvc.perform(post("/api/admin/users/" + unassignedStaff.getId() + "/patients/" + patient1.getId()).with(csrf()))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(delete("/api/admin/users/" + assignedStaff.getId() + "/patients/" + patient1.getId()))
+        mockMvc.perform(delete("/api/admin/users/" + assignedStaff.getId() + "/patients/" + patient1.getId()).with(csrf()))
                 .andExpect(status().isForbidden());
     }
 
@@ -274,7 +280,7 @@ class PatientAccessControlIntegrationTest {
 
         mockMvc.perform(get("/api/patients/" + patient1.getId()))
                 .andExpect(status().isOk());
-        mockMvc.perform(post("/api/patients/" + patient1.getId() + "/clinical/sync"))
+        mockMvc.perform(post("/api/patients/" + patient1.getId() + "/clinical/sync").with(csrf()))
                 .andExpect(status().isOk());
         mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/encounters"))
                 .andExpect(status().isOk());
@@ -289,6 +295,7 @@ class PatientAccessControlIntegrationTest {
         mockMvc.perform(get("/api/patients/" + patient1.getId() + "/clinical/allergies"))
                 .andExpect(status().isOk());
         mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isOk());
@@ -302,7 +309,7 @@ class PatientAccessControlIntegrationTest {
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/patients/" + patient2.getId() + "/clinical/allergies"))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(post("/api/patients/sync"))
+        mockMvc.perform(post("/api/patients/sync").with(csrf()))
                 .andExpect(status().isForbidden());
     }
 
@@ -326,12 +333,14 @@ class PatientAccessControlIntegrationTest {
     @WithMockUser(username = "acl-admin@test.com", roles = "ADMIN")
     void adminCanChangeUserRole() throws Exception {
         mockMvc.perform(put("/api/admin/users/" + basicUser.getId() + "/role")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"role\":\"PROVIDER\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.roles[0]").value("PROVIDER"));
 
         mockMvc.perform(put("/api/admin/users/" + basicUser.getId() + "/role")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"role\":\"SUPERUSER\"}"))
                 .andExpect(status().isBadRequest());
@@ -341,6 +350,7 @@ class PatientAccessControlIntegrationTest {
     @WithMockUser(username = "acl-assigned-provider@test.com", roles = "PROVIDER")
     void nonAdminCannotChangeUserRole() throws Exception {
         mockMvc.perform(put("/api/admin/users/" + basicUser.getId() + "/role")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"role\":\"ADMIN\"}"))
                 .andExpect(status().isForbidden());
@@ -363,12 +373,14 @@ class PatientAccessControlIntegrationTest {
 
         // Demoting the sole remaining ADMIN must fail with 400
         mockMvc.perform(put("/api/admin/users/" + adminUser.getId() + "/role")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"role\":\"STAFF\"}"))
                 .andExpect(status().isBadRequest());
 
         // Setting ADMIN -> ADMIN on the sole remaining admin is still allowed
         mockMvc.perform(put("/api/admin/users/" + adminUser.getId() + "/role")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"role\":\"ADMIN\"}"))
                 .andExpect(status().isOk());
@@ -376,12 +388,14 @@ class PatientAccessControlIntegrationTest {
         // Promote a second ADMIN, then demoting the first succeeds, and demoting the second fails
         User secondAdmin = ensureUser("acl-second-admin@test.com", ensureRole("ADMIN"));
         mockMvc.perform(put("/api/admin/users/" + adminUser.getId() + "/role")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"role\":\"PROVIDER\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.roles[0]").value("PROVIDER"));
 
         mockMvc.perform(put("/api/admin/users/" + secondAdmin.getId() + "/role")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"role\":\"STAFF\"}"))
                 .andExpect(status().isBadRequest());

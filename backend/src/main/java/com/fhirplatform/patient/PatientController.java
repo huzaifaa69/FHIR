@@ -1,10 +1,13 @@
 package com.fhirplatform.patient;
 
 import com.fhirplatform.common.dto.PagedResponse;
+import com.fhirplatform.patient.dto.PatientConsentDto;
 import com.fhirplatform.patient.dto.PatientListItemDto;
+import com.fhirplatform.patient.dto.UpdateConsentRequest;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -24,9 +27,11 @@ import java.util.UUID;
 public class PatientController {
 
     private final PatientService patientService;
+    private final PatientConsentService consentService;
 
-    public PatientController(PatientService patientService) {
+    public PatientController(PatientService patientService, PatientConsentService consentService) {
         this.patientService = patientService;
+        this.consentService = consentService;
     }
 
     @GetMapping
@@ -72,5 +77,22 @@ public class PatientController {
     public ResponseEntity<Map<String, Integer>> syncAllPatients(Authentication authentication) {
         int syncedCount = patientService.forceSyncAll(authentication.getName());
         return ResponseEntity.ok(Map.of("synced", syncedCount));
+    }
+
+    @GetMapping("/{id}/consent")
+    @PreAuthorize("hasAnyRole('STAFF', 'PROVIDER', 'ADMIN')")
+    @Operation(summary = "Get patient consent status", description = "Returns whether pilot consent has been recorded for this patient.")
+    public ResponseEntity<PatientConsentDto> getPatientConsent(@PathVariable UUID id, Authentication authentication) {
+        return ResponseEntity.ok(consentService.getConsent(authentication.getName(), id));
+    }
+
+    @PutMapping("/{id}/consent")
+    @PreAuthorize("hasAnyRole('STAFF', 'PROVIDER', 'ADMIN')")
+    @Operation(summary = "Record or update patient consent", description = "Records per-patient consent status, date, recording clinician, and optional note.")
+    public ResponseEntity<PatientConsentDto> updatePatientConsent(
+            @PathVariable UUID id,
+            @Valid @RequestBody UpdateConsentRequest request,
+            Authentication authentication) {
+        return ResponseEntity.ok(consentService.updateConsent(authentication.getName(), id, request));
     }
 }

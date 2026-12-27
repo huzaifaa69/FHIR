@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.util.UUID;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -68,7 +69,7 @@ class ClinicalApiIntegrationTest {
     @Test
     @WithMockUser(username = "clinical-staff@test.com", roles = "STAFF")
     void syncAndGetClinicalDataFlow() throws Exception {
-        mockMvc.perform(post("/api/patients/" + patientId + "/clinical/sync"))
+        mockMvc.perform(post("/api/patients/" + patientId + "/clinical/sync").with(csrf()))
                 .andExpect(status().isOk());
 
         mockMvc.perform(get("/api/patients/" + patientId + "/clinical/encounters"))
@@ -113,7 +114,7 @@ class ClinicalApiIntegrationTest {
         UUID patientId2 = p2.getId();
         assignmentRepository.save(new UserPatientAssignment(staffUser, p2));
 
-        mockMvc.perform(post("/api/patients/" + patientId2 + "/clinical/sync"))
+        mockMvc.perform(post("/api/patients/" + patientId2 + "/clinical/sync").with(csrf()))
                 .andExpect(status().isOk());
 
         mockMvc.perform(get("/api/patients/" + patientId2 + "/clinical/encounters"))
@@ -147,7 +148,7 @@ class ClinicalApiIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(0));
 
-        mockMvc.perform(post("/api/patients/" + patientId + "/clinical/sync"))
+        mockMvc.perform(post("/api/patients/" + patientId + "/clinical/sync").with(csrf()))
                 .andExpect(status().isOk());
 
         mockMvc.perform(get("/api/patients/" + patientId + "/clinical/encounters"))

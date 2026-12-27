@@ -13,9 +13,12 @@ import {
 import { Activity } from 'lucide-react';
 import api from '../api/axios';
 import DemoBanner from '../components/DemoBanner';
+import { useCurrentUser } from '../context/UserContext';
+import type { AuthSessionResponse } from '../types';
 
 const Register: React.FC = () => {
   const navigate = useNavigate();
+  const { setAuthenticatedSession } = useCurrentUser();
   const [formData, setFormData] = useState({
     email: '',
     password: '',
@@ -40,10 +43,9 @@ const Register: React.FC = () => {
 
     setLoading(true);
     try {
-      const response = await api.post('/api/auth/register', formData);
-      localStorage.setItem('token', response.data.accessToken);
-      if (response.data.refreshToken) {
-        localStorage.setItem('refreshToken', response.data.refreshToken);
+      const response = await api.post<AuthSessionResponse>('/api/auth/register', formData);
+      if (response.data?.user) {
+        setAuthenticatedSession(response.data.user, response.data.idleTimeoutMinutes);
       }
       navigate('/patients', { replace: true });
     } catch (err: any) {

@@ -13,4 +13,8 @@ public interface UserPatientAssignmentRepository extends JpaRepository<UserPatie
     Optional<UserPatientAssignment> findByUserIdAndPatientId(UUID userId, UUID patientId);
 
     List<UserPatientAssignment> findByUserId(UUID userId);
+
+    List<UserPatientAssignment> findByPatientId(UUID patientId);
+
+    void deleteByPatientId(UUID patientId);
 }

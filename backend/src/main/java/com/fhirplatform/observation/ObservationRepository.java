@@ -8,4 +8,5 @@ import java.util.UUID;
 public interface ObservationRepository extends JpaRepository<Observation, UUID> {
     Optional<Observation> findByFhirId(String fhirId);
     List<Observation> findByPatientIdOrderByEffectiveTimeDesc(UUID patientId);
+    void deleteByPatientId(UUID patientId);
 }

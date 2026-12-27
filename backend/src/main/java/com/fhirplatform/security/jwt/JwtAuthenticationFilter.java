@@ -1,5 +1,6 @@
 package com.fhirplatform.security.jwt;
 
+import com.fhirplatform.security.AuthCookieService;
 import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -20,8 +21,8 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Reads the Bearer token from the Authorization header, validates it,
- * and populates the SecurityContext with an authenticated principal.
+ * Extracts the access JWT from the HttpOnly {@code access_token} cookie (falling back to
+ * {@code Authorization: Bearer} if present), validates it, and populates the SecurityContext.
  */
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
@@ -31,9 +32,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final String BEARER_PREFIX = "Bearer ";
 
     private final JwtTokenProvider jwtTokenProvider;
+    private final AuthCookieService authCookieService;
 
-    public JwtAuthenticationFilter(JwtTokenProvider jwtTokenProvider) {
+    public JwtAuthenticationFilter(JwtTokenProvider jwtTokenProvider, AuthCookieService authCookieService) {
         this.jwtTokenProvider = jwtTokenProvider;
+        this.authCookieService = authCookieService;
     }
 
     @Override
@@ -74,6 +77,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     }
 
     private String extractToken(HttpServletRequest request) {
+        String cookieToken = authCookieService.extractCookie(request, AuthCookieService.ACCESS_TOKEN_COOKIE);
+        if (StringUtils.hasText(cookieToken)) {
+            return cookieToken;
+        }
         String header = request.getHeader(AUTHORIZATION_HEADER);
         if (StringUtils.hasText(header) && header.startsWith(BEARER_PREFIX)) {
             return header.substring(BEARER_PREFIX.length());

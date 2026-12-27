@@ -254,22 +254,31 @@ if (-not $frontendReady) {
 Write-Host "      Frontend UP at $frontendBaseUrl" -ForegroundColor Green
 
 # ------------------------------------------------------------------
-# (e) Log in as admin and call the prewarm endpoint
+# (e) Log in as admin (HttpOnly cookies + CSRF) and call prewarm
 # ------------------------------------------------------------------
 Write-Host "[5/6] Logging in as admin@demo.com and prewarming AI summaries..." -ForegroundColor Cyan
+$adminSession = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+Invoke-RestMethod -Uri "$backendBaseUrl/api/auth/csrf" -Method Get -WebSession $adminSession -TimeoutSec 10 | Out-Null
+$xsrfCookie = $adminSession.Cookies.GetCookies([Uri]$backendBaseUrl)["XSRF-TOKEN"]
+$csrfHeaders = if ($xsrfCookie) { @{ "X-XSRF-TOKEN" = $xsrfCookie.Value } } else { @{} }
+
 $loginBody = @{ email = "admin@demo.com"; password = "Demo123!" } | ConvertTo-Json
-$loginResp = Invoke-RestMethod -Uri "$backendBaseUrl/api/auth/login" `
+Invoke-RestMethod -Uri "$backendBaseUrl/api/auth/login" `
     -Method Post `
+    -WebSession $adminSession `
+    -Headers $csrfHeaders `
     -ContentType "application/json" `
     -Body $loginBody `
-    -TimeoutSec 15
+    -TimeoutSec 15 | Out-Null
 
-$authHeaders = @{ Authorization = "Bearer $($loginResp.accessToken)" }
+# Refresh CSRF header from session cookie jar after login
+$xsrfCookie = $adminSession.Cookies.GetCookies([Uri]$backendBaseUrl)["XSRF-TOKEN"]
+$csrfHeaders = if ($xsrfCookie) { @{ "X-XSRF-TOKEN" = $xsrfCookie.Value } } else { @{} }
 
 # Prioritize key demo walkthrough patients at the front of the single-worker FIFO queue
 $patientsResp = Invoke-RestMethod -Uri "$backendBaseUrl/api/patients?page=0&size=50" `
     -Method Get `
-    -Headers $authHeaders `
+    -WebSession $adminSession `
     -TimeoutSec 15
 $allPatients = @($patientsResp.content)
 
@@ -294,7 +303,8 @@ $prewarmBody = if ($orderedUuids.Count -gt 0) {
 }
 $allPrewarmRes = Invoke-RestMethod -Uri "$backendBaseUrl/api/admin/ai/summaries/prewarm" `
     -Method Post `
-    -Headers $authHeaders `
+    -WebSession $adminSession `
+    -Headers $csrfHeaders `
     -ContentType "application/json" `
     -Body $prewarmBody `
     -TimeoutSec 15
@@ -308,7 +318,7 @@ if ($WaitForPrewarm -and $allPatients.Count -gt 0) {
         $failedCount = 0
         foreach ($p in $allPatients) {
             $st = Invoke-RestMethod -Uri "$backendBaseUrl/api/patients/$($p.id)/ai/summary/status" `
-                -Method Get -Headers $authHeaders -TimeoutSec 10
+                -Method Get -WebSession $adminSession -TimeoutSec 10
             if ($st.status -eq "ready") { $readyCount++ }
             elseif ($st.status -eq "failed") { $failedCount++ }
         }

@@ -6,6 +6,7 @@ import com.fhirplatform.condition.Condition;
 import com.fhirplatform.encounter.Encounter;
 import com.fhirplatform.medication.Medication;
 import com.fhirplatform.observation.Observation;
+import com.fhirplatform.patient.PatientConsentService;
 import com.fhirplatform.security.PatientAuthorizationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -26,10 +27,14 @@ public class ClinicalController {
 
     private final ClinicalService clinicalService;
     private final PatientAuthorizationService authorizationService;
+    private final PatientConsentService consentService;
 
-    public ClinicalController(ClinicalService clinicalService, PatientAuthorizationService authorizationService) {
+    public ClinicalController(ClinicalService clinicalService,
+                              PatientAuthorizationService authorizationService,
+                              PatientConsentService consentService) {
         this.clinicalService = clinicalService;
         this.authorizationService = authorizationService;
+        this.consentService = consentService;
     }
 
     @GetMapping("/encounters")
@@ -37,6 +42,7 @@ public class ClinicalController {
     @Operation(summary = "Get encounters", description = "List all encounters for a patient.")
     public ResponseEntity<List<Encounter>> getEncounters(@PathVariable UUID patientId, Authentication authentication) {
         authorizationService.checkAccess(authentication.getName(), patientId);
+        consentService.enforceConsentIfRequired(authentication.getName(), patientId, "VIEW_CLINICAL_DATA");
         return ResponseEntity.ok(clinicalService.getEncounters(patientId));
     }
 
@@ -45,6 +51,7 @@ public class ClinicalController {
     @Operation(summary = "Get observations", description = "List all observations (vitals/labs) for a patient.")
     public ResponseEntity<List<Observation>> getObservations(@PathVariable UUID patientId, Authentication authentication) {
         authorizationService.checkAccess(authentication.getName(), patientId);
+        consentService.enforceConsentIfRequired(authentication.getName(), patientId, "VIEW_CLINICAL_DATA");
         return ResponseEntity.ok(clinicalService.getObservations(patientId));
     }
 
@@ -53,6 +60,7 @@ public class ClinicalController {
     @Operation(summary = "Get appointments", description = "List all appointments for a patient.")
     public ResponseEntity<List<Appointment>> getAppointments(@PathVariable UUID patientId, Authentication authentication) {
         authorizationService.checkAccess(authentication.getName(), patientId);
+        consentService.enforceConsentIfRequired(authentication.getName(), patientId, "VIEW_CLINICAL_DATA");
         return ResponseEntity.ok(clinicalService.getAppointments(patientId));
     }
 
@@ -61,6 +69,7 @@ public class ClinicalController {
     @Operation(summary = "Get medications", description = "List all medication requests for a patient.")
     public ResponseEntity<List<Medication>> getMedications(@PathVariable UUID patientId, Authentication authentication) {
         authorizationService.checkAccess(authentication.getName(), patientId);
+        consentService.enforceConsentIfRequired(authentication.getName(), patientId, "VIEW_CLINICAL_DATA");
         return ResponseEntity.ok(clinicalService.getMedications(patientId));
     }
 
@@ -69,6 +78,7 @@ public class ClinicalController {
     @Operation(summary = "Get conditions", description = "List all conditions (diagnoses) for a patient.")
     public ResponseEntity<List<Condition>> getConditions(@PathVariable UUID patientId, Authentication authentication) {
         authorizationService.checkAccess(authentication.getName(), patientId);
+        consentService.enforceConsentIfRequired(authentication.getName(), patientId, "VIEW_CLINICAL_DATA");
         return ResponseEntity.ok(clinicalService.getConditions(patientId));
     }
 
@@ -77,6 +87,7 @@ public class ClinicalController {
     @Operation(summary = "Get allergies", description = "List all allergy intolerances for a patient.")
     public ResponseEntity<List<Allergy>> getAllergies(@PathVariable UUID patientId, Authentication authentication) {
         authorizationService.checkAccess(authentication.getName(), patientId);
+        consentService.enforceConsentIfRequired(authentication.getName(), patientId, "VIEW_CLINICAL_DATA");
         return ResponseEntity.ok(clinicalService.getAllergies(patientId));
     }
 

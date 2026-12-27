@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import http.cookiejar
 import json
 import re
 import sys
@@ -54,23 +55,39 @@ def word_overlap_jaccard(run1_texts: list[str], run2_texts: list[str]) -> float:
 
 
 class ApiClient:
-    """Minimal stdlib HTTP JSON client with automatic JWT refresh."""
+    """Minimal stdlib HTTP JSON client using HttpOnly session cookies + CSRF header."""
 
     def __init__(self, base_url: str, email: str, password: str, timeout: int) -> None:
         self.base_url = base_url.rstrip("/")
         self.email = email
         self.password = password
         self.timeout = timeout
-        self.access_token: str | None = None
-        self.refresh_token: str | None = None
+        self.logged_in: bool = False
         self.token_obtained_at: float = 0.0
+        self.cookie_jar = http.cookiejar.CookieJar()
+        cookie_handler = urllib.request.HTTPCookieProcessor(self.cookie_jar)
 
         parsed = urllib.parse.urlparse(self.base_url)
         if parsed.hostname in ("localhost", "127.0.0.1", "::1"):
             # Bypass host HTTP_PROXY variables for local loopback calls
-            self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), cookie_handler)
         else:
-            self.opener = urllib.request.build_opener()
+            self.opener = urllib.request.build_opener(cookie_handler)
+
+    def _get_csrf_token(self) -> str | None:
+        for cookie in self.cookie_jar:
+            if cookie.name == "XSRF-TOKEN" and cookie.value:
+                return cookie.value
+        return None
+
+    def _ensure_csrf_token(self) -> str | None:
+        tok = self._get_csrf_token()
+        if tok:
+            return tok
+        req = urllib.request.Request(f"{self.base_url}/api/auth/csrf", headers={"Accept": "application/json"}, method="GET")
+        with self.opener.open(req, timeout=15):
+            pass
+        return self._get_csrf_token()
 
     def _raw_request(
         self,
@@ -86,8 +103,10 @@ class ApiClient:
         if body is not None:
             headers["Content-Type"] = "application/json"
             data = json.dumps(body).encode("utf-8")
-        if auth and self.access_token:
-            headers["Authorization"] = f"Bearer {self.access_token}"
+        if method.upper() in ("POST", "PUT", "PATCH", "DELETE"):
+            csrf = self._ensure_csrf_token()
+            if csrf:
+                headers["X-XSRF-TOKEN"] = csrf
 
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
         with self.opener.open(req, timeout=timeout or self.timeout) as resp:
@@ -102,34 +121,25 @@ class ApiClient:
             auth=False,
             timeout=30,
         )
-        self.access_token = payload["accessToken"]
-        self.refresh_token = payload.get("refreshToken")
+        self.logged_in = True
         self.token_obtained_at = time.monotonic()
         return payload
 
     def ensure_fresh_token(self) -> None:
-        if not self.access_token:
+        if not self.logged_in:
             self.login()
             return
         if (time.monotonic() - self.token_obtained_at) >= TOKEN_REFRESH_INTERVAL_SECONDS:
             self._refresh_or_relogin()
 
     def _refresh_or_relogin(self) -> None:
-        if self.refresh_token:
-            try:
-                payload = self._raw_request(
-                    "POST",
-                    "/api/auth/refresh",
-                    body={"refreshToken": self.refresh_token},
-                    auth=False,
-                    timeout=30,
-                )
-                self.access_token = payload["accessToken"]
-                self.refresh_token = payload.get("refreshToken", self.refresh_token)
-                self.token_obtained_at = time.monotonic()
-                return
-            except Exception:
-                pass
+        try:
+            self._raw_request("POST", "/api/auth/refresh", body={}, auth=False, timeout=30)
+            self.logged_in = True
+            self.token_obtained_at = time.monotonic()
+            return
+        except Exception:
+            pass
         self.login()
 
     def request_json(

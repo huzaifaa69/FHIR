@@ -1,6 +1,8 @@
 # REST API Documentation
 
-All endpoints except `/api/auth/login`, `/api/auth/register`, `/api/auth/refresh`, `/actuator/health`, `/actuator/info`, and OpenAPI/Swagger routes require an `Authorization: Bearer <accessToken>` header.
+All endpoints except `/api/auth/login`, `/api/auth/register`, `/api/auth/refresh`, `/api/auth/logout`, `/api/auth/csrf`, `/actuator/health`, `/actuator/info`, and OpenAPI/Swagger routes require an authenticated `access_token` HttpOnly cookie (or `Authorization: Bearer <accessToken>` header for programmatic clients).
+
+All state-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) require CSRF protection: the `XSRF-TOKEN` cookie plus a matching `X-XSRF-TOKEN` request header (obtained via `GET /api/auth/csrf`).
 
 Interactive OpenAPI/Swagger UI is served at `/swagger-ui.html` (spec at `/v3/api-docs`) in development (`dev`); both are disabled in the `prod` profile (`springdoc.api-docs.enabled=false`, `springdoc.swagger-ui.enabled=false`).
 
@@ -8,22 +10,30 @@ Interactive OpenAPI/Swagger UI is served at `/swagger-ui.html` (spec at `/v3/api
 
 ## Authentication (`/api/auth`)
 
-### `POST /api/auth/register` (Public)
-Creates a new account with the unprivileged **`USER`** role (no clinical access until upgraded by an `ADMIN`).
+### `GET /api/auth/csrf` (Public)
+Issues the `XSRF-TOKEN` cookie (`SameSite=Strict`, `Secure` in prod) for SPA CSRF protection.
+- **Response (`200 OK`)**: `{ "status": "ok" }`
+
+### `POST /api/auth/register` (Public, CSRF required)
+Creates a new account with the unprivileged **`USER`** role (no clinical access until upgraded by an `ADMIN`) and sets `HttpOnly`, `Secure`, `SameSite=Strict` cookies (`access_token`, `refresh_token`).
 - **Request**: `{ "email": "user@example.com", "password": "SecurePassword123!", "firstName": "Jane", "lastName": "Doe" }`
-- **Response (`201 Created`)**: `{ "accessToken": "...", "refreshToken": "...", "expiresIn": 900, "user": { "id": "uuid", "email": "...", "roles": ["USER"], ... } }`
-- **Errors**: `400 Bad Request`, `409 Conflict` (email already registered)
+- **Response (`201 Created`)**: `{ "expiresIn": 900, "idleTimeoutMinutes": 15, "user": { "id": "uuid", "email": "...", "roles": ["USER"], ... } }` + `Set-Cookie` headers
+- **Errors**: `400 Bad Request`, `403 Forbidden` (missing CSRF), `409 Conflict` (email already registered)
 
-### `POST /api/auth/login` (Public)
+### `POST /api/auth/login` (Public, CSRF required)
+Sets `HttpOnly`, `Secure`, `SameSite=Strict` cookies (`access_token`, `refresh_token`). Raw tokens are never returned in JSON.
 - **Request**: `{ "email": "provider@demo.com", "password": "Demo123!" }`
-- **Response (`200 OK`)**: `{ "accessToken": "...", "refreshToken": "...", "expiresIn": 900, "user": { ... } }`
-- **Errors**: `401 Unauthorized` (invalid credentials, disabled account, or temporary lockout after 5 failed attempts)
+- **Response (`200 OK`)**: `{ "expiresIn": 900, "idleTimeoutMinutes": 15, "user": { ... } }` + `Set-Cookie` headers
+- **Errors**: `401 Unauthorized` (invalid credentials, disabled account, or temporary lockout after 5 failed attempts), `403 Forbidden` (missing CSRF)
 
-### `POST /api/auth/refresh` (Public)
-Exchanges a valid refresh token (24-hour TTL) for a fresh access token (15-minute TTL) and refresh token.
-- **Request**: `{ "refreshToken": "..." }`
-- **Response (`200 OK`)**: `{ "accessToken": "...", "refreshToken": "...", "expiresIn": 900, "user": { ... } }`
-- **Errors**: `400 Bad Request`, `401 Unauthorized`
+### `POST /api/auth/refresh` (Public, CSRF required)
+Reads the `HttpOnly` `refresh_token` cookie (24-hour TTL), rotates both `access_token` (15-minute TTL) and `refresh_token` cookies, and returns updated session metadata.
+- **Response (`200 OK`)**: `{ "expiresIn": 900, "idleTimeoutMinutes": 15, "user": { ... } }` + rotated `Set-Cookie` headers
+- **Errors**: `400 Bad Request`, `401 Unauthorized`, `403 Forbidden` (missing CSRF)
+
+### `POST /api/auth/logout` (Public, CSRF required)
+Clears `access_token` and `refresh_token` HttpOnly cookies (`Max-Age=0`).
+- **Response (`204 No Content`)**
 
 ### `GET /api/auth/me` (Authenticated)
 - **Response (`200 OK`)**: Current `UserDto`
@@ -54,6 +64,13 @@ Non-admin users (`STAFF`, `PROVIDER`) may only access patients assigned to them 
 Bulk-syncs the Master Patient Index from the active FHIR provider into the local cache.
 - **Response (`200 OK`)**: `{ "synced": 2 }`
 - **Errors**: `403 Forbidden` for non-admin roles (`STAFF`, `PROVIDER`, `USER`)
+
+### `GET /api/patients/{id}/consent`
+Returns the per-patient pilot consent status (`patientId`, `consentRecorded`, `consentDate`, `recordedBy`, `note`, `updatedAt`). Accessible to authorized users even before consent is recorded.
+
+### `PUT /api/patients/{id}/consent`
+Records or updates per-patient consent (`{ "consentRecorded": true, "note": "Signed clinic form #42" }`; `recordedBy` is derived from the authenticated user). Logs a metadata-only `UPDATE_CONSENT` audit entry.
+- **Note on `pilot.require-consent=true`**: Until consent is recorded, `GET /api/patients/{id}`, clinical endpoints, and AI summary endpoints return `403 Forbidden` with `code: "CONSENT_REQUIRED"`.
 
 ---
 
@@ -155,9 +172,19 @@ Queues background AI summary generation on the single-worker queue for all patie
 - **Response (`202 Accepted`)**: `{ "queued": 6, "alreadyCached": 2, "notFound": 0, "totalRequested": 8, "queuedPatientIds": [...] }`
 - **Errors**: `403 Forbidden` for non-admin roles
 
+### `DELETE /api/admin/patients/{patientId}` (`ADMIN` only)
+Permanently deletes one patient and all associated clinical records, AI summary cache, clinician feedback, consent record, user assignments, and AI audit logs, writing one metadata-only `DELETE_PATIENT` audit entry containing no patient content.
+- **Response (`204 No Content`)**
+- **Errors**: `403 Forbidden` (non-admin), `404 Not Found`
+
+### `GET /api/admin/audit/patient-access` (`ADMIN` only)
+Returns paginated metadata-only audit logs (`userEmail`, `patientId`, `action`, `outcome`, `createdAt`) of who viewed, updated consent for, or deleted which patient.
+- **Response (`200 OK`)**: `PagedResponse<PatientAccessAuditLog>`
+- **Errors**: `403 Forbidden` (non-admin)
+
 ---
 
 ## Health & Environment Info (`/actuator`)
 
 ### `GET /actuator/info` (Public)
-Returns application metadata plus active Spring profile information (`environment.profiles`, `environment.demoMode`). `demoMode` is `true` only when `dev` or `demo` is active and `prod` is not active; the frontend uses this to show or hide the synthetic-data demo banner.
+Returns application metadata plus active Spring profile and pilot configuration (`environment.profiles`, `environment.demoMode`, `environment.idleTimeoutMinutes`, `environment.requireConsent`). `demoMode` is `true` only when `dev` or `demo` is active and `prod` is not active; the frontend uses this to show or hide the synthetic-data demo banner and configure idle logout.

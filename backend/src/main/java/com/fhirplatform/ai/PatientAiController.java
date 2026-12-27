@@ -6,6 +6,7 @@ import com.fhirplatform.ai.dto.AiSummaryFeedbackResponse;
 import com.fhirplatform.ai.dto.AiSummaryRequest;
 import com.fhirplatform.ai.dto.AiSummaryResponse;
 import com.fhirplatform.ai.dto.AiSummaryStatusResponse;
+import com.fhirplatform.common.exception.ConsentRequiredException;
 import com.fhirplatform.common.exception.ResourceNotFoundException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -64,6 +65,9 @@ public class PatientAiController {
                 response.setAuditLogId(auditLog.getId());
             }
             return ResponseEntity.ok(response);
+        } catch (ConsentRequiredException e) {
+            aiAuditService.logAiAction(username, id, "GENERATE_SUMMARY", model, false, "Consent Required", null);
+            throw e;
         } catch (AccessDeniedException e) {
             aiAuditService.logAiAction(username, id, "GENERATE_SUMMARY", model, false, "Access Denied", null);
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
@@ -101,6 +105,9 @@ public class PatientAiController {
                 return ResponseEntity.ok(outcome.response());
             }
             return ResponseEntity.status(HttpStatus.ACCEPTED).body(outcome.response());
+        } catch (ConsentRequiredException e) {
+            aiAuditService.logAiAction(username, id, "GENERATE_SUMMARY", model, false, "Consent Required", null);
+            throw e;
         } catch (AccessDeniedException e) {
             aiAuditService.logAiAction(username, id, "GENERATE_SUMMARY", model, false, "Access Denied", null);
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
@@ -124,6 +131,9 @@ public class PatientAiController {
         try {
             AiSummaryStatusResponse statusResponse = asyncSummaryService.getSummaryStatus(id, username, question);
             return ResponseEntity.ok(statusResponse);
+        } catch (ConsentRequiredException e) {
+            aiAuditService.logAiAction(username, id, "GENERATE_SUMMARY", model, false, "Consent Required", null);
+            throw e;
         } catch (AccessDeniedException e) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(new ApiError("Access is denied"));

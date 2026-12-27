@@ -238,24 +238,31 @@ try {
 }
 
 function Login-DemoUser([string]$Email) {
+    $session = New-Object Microsoft.PowerShell.Commands.WebRequestSession
+    Invoke-RestMethod -Uri "$AppBaseUrl/api/auth/csrf" -Method Get -WebSession $session | Out-Null
+    $xsrf = $session.Cookies.GetCookies([Uri]$AppBaseUrl)["XSRF-TOKEN"]
+    $csrfHdr = if ($xsrf) { @{ "X-XSRF-TOKEN" = $xsrf.Value } } else { @{} }
     $body = @{ email = $Email; password = "Demo123!" } | ConvertTo-Json
-    return Invoke-RestMethod -Uri "$AppBaseUrl/api/auth/login" -Method Post -ContentType "application/json" -Body $body
+    $resp = Invoke-RestMethod -Uri "$AppBaseUrl/api/auth/login" -Method Post -WebSession $session -Headers $csrfHdr -ContentType "application/json" -Body $body
+    $xsrfAfter = $session.Cookies.GetCookies([Uri]$AppBaseUrl)["XSRF-TOKEN"]
+    $csrfAfter = if ($xsrfAfter) { @{ "X-XSRF-TOKEN" = $xsrfAfter.Value } } else { @{} }
+    return [pscustomobject]@{
+        user    = $resp.user
+        session = $session
+        headers = $csrfAfter
+    }
 }
 
 $adminAuth = Login-DemoUser "admin@demo.com"
 $providerAuth = Login-DemoUser "provider@demo.com"
 $staffAuth = Login-DemoUser "staff@demo.com"
 
-$adminHeaders = @{ Authorization = "Bearer $($adminAuth.accessToken)" }
-$providerHeaders = @{ Authorization = "Bearer $($providerAuth.accessToken)" }
-$staffHeaders = @{ Authorization = "Bearer $($staffAuth.accessToken)" }
-
 # Bulk MPI sync as ADMIN
-$syncResp = Invoke-RestMethod -Uri "$AppBaseUrl/api/patients/sync" -Method Post -Headers $adminHeaders -TimeoutSec 120
+$syncResp = Invoke-RestMethod -Uri "$AppBaseUrl/api/patients/sync" -Method Post -WebSession $adminAuth.session -Headers $adminAuth.headers -TimeoutSec 120
 Write-Host "      Bulk MPI sync response: synced=$($syncResp.synced)"
 
 # Retrieve all synced patients
-$patientsPage = Invoke-RestMethod -Uri "$AppBaseUrl/api/patients?page=0&size=100" -Headers $adminHeaders
+$patientsPage = Invoke-RestMethod -Uri "$AppBaseUrl/api/patients?page=0&size=100" -WebSession $adminAuth.session
 $patients = @($patientsPage.content | Sort-Object lastName, firstName)
 Write-Host "      Patients in app DB: $($patients.Count)"
 
@@ -266,18 +273,18 @@ $index = 0
 foreach ($p in $patients) {
     $index++
     try {
-        Invoke-RestMethod -Uri "$AppBaseUrl/api/patients/$($p.id)/clinical/sync" -Method Post -Headers $adminHeaders -TimeoutSec 180 | Out-Null
+        Invoke-RestMethod -Uri "$AppBaseUrl/api/patients/$($p.id)/clinical/sync" -Method Post -WebSession $adminAuth.session -Headers $adminAuth.headers -TimeoutSec 180 | Out-Null
 
         # Assign all patients to provider@demo.com and first 10 to staff@demo.com
-        Invoke-RestMethod -Uri "$AppBaseUrl/api/admin/users/$($providerAuth.user.id)/patients/$($p.id)" -Method Post -Headers $adminHeaders | Out-Null
+        Invoke-RestMethod -Uri "$AppBaseUrl/api/admin/users/$($providerAuth.user.id)/patients/$($p.id)" -Method Post -WebSession $adminAuth.session -Headers $adminAuth.headers | Out-Null
         if ($index -le 10) {
-            Invoke-RestMethod -Uri "$AppBaseUrl/api/admin/users/$($staffAuth.user.id)/patients/$($p.id)" -Method Post -Headers $adminHeaders | Out-Null
+            Invoke-RestMethod -Uri "$AppBaseUrl/api/admin/users/$($staffAuth.user.id)/patients/$($p.id)" -Method Post -WebSession $adminAuth.session -Headers $adminAuth.headers | Out-Null
         }
 
-        $encsRaw = Invoke-RestMethod -Uri "$AppBaseUrl/api/patients/$($p.id)/clinical/encounters" -Headers $adminHeaders
-        $obsRaw  = Invoke-RestMethod -Uri "$AppBaseUrl/api/patients/$($p.id)/clinical/observations" -Headers $adminHeaders
-        $medsRaw = Invoke-RestMethod -Uri "$AppBaseUrl/api/patients/$($p.id)/clinical/medications" -Headers $adminHeaders
-        $apptRaw = Invoke-RestMethod -Uri "$AppBaseUrl/api/patients/$($p.id)/clinical/appointments" -Headers $adminHeaders
+        $encsRaw = Invoke-RestMethod -Uri "$AppBaseUrl/api/patients/$($p.id)/clinical/encounters" -WebSession $adminAuth.session
+        $obsRaw  = Invoke-RestMethod -Uri "$AppBaseUrl/api/patients/$($p.id)/clinical/observations" -WebSession $adminAuth.session
+        $medsRaw = Invoke-RestMethod -Uri "$AppBaseUrl/api/patients/$($p.id)/clinical/medications" -WebSession $adminAuth.session
+        $apptRaw = Invoke-RestMethod -Uri "$AppBaseUrl/api/patients/$($p.id)/clinical/appointments" -WebSession $adminAuth.session
 
         $encsCount = if ($null -eq $encsRaw) { 0 } else { @($encsRaw).Count }
         $obsCount  = if ($null -eq $obsRaw)  { 0 } else { @($obsRaw).Count }
@@ -313,14 +320,14 @@ $totalAppt = ($report | Measure-Object -Property Appointments -Sum).Sum
 Write-Host "TOTALS: Patients=$($report.Count), Encounters=$totalEnc, Observations=$totalObs, Medications=$totalMeds, Appointments=$totalAppt" -ForegroundColor Green
 
 # Verify access control counts
-$providerVisible = (Invoke-RestMethod -Uri "$AppBaseUrl/api/patients?page=0&size=100" -Headers $providerHeaders).totalElements
-$staffVisible = (Invoke-RestMethod -Uri "$AppBaseUrl/api/patients?page=0&size=100" -Headers $staffHeaders).totalElements
+$providerVisible = (Invoke-RestMethod -Uri "$AppBaseUrl/api/patients?page=0&size=100" -WebSession $providerAuth.session).totalElements
+$staffVisible = (Invoke-RestMethod -Uri "$AppBaseUrl/api/patients?page=0&size=100" -WebSession $staffAuth.session).totalElements
 Write-Host "Access Control Check: provider@demo.com sees $providerVisible patients; staff@demo.com sees $staffVisible patients." -ForegroundColor Cyan
 
 if ($patients.Count -gt 10) {
     $unassignedId = $patients[10].id
     try {
-        Invoke-RestMethod -Uri "$AppBaseUrl/api/patients/$unassignedId" -Headers $staffHeaders | Out-Null
+        Invoke-RestMethod -Uri "$AppBaseUrl/api/patients/$unassignedId" -WebSession $staffAuth.session | Out-Null
         Write-Warning "UNEXPECTED: staff@demo.com was able to read unassigned patient $unassignedId!"
     } catch {
         $code = $_.Exception.Response.StatusCode.value__

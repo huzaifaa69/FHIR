@@ -24,6 +24,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -100,6 +101,7 @@ class AiSummaryFeedbackIntegrationTest {
     @WithMockUser(username = "ai-provider@test.com", roles = "PROVIDER")
     void generatesCitedStatementsLogsNoPhiAndSavesClinicianFeedback() throws Exception {
         String body = mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isOk())
@@ -124,6 +126,7 @@ class AiSummaryFeedbackIntegrationTest {
 
         // Submit clinician accuracy feedback (accurate = true)
         mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary/feedback")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"auditLogId\":\"" + auditLogId + "\",\"accurate\":true}"))
                 .andExpect(status().isCreated())
@@ -132,6 +135,7 @@ class AiSummaryFeedbackIntegrationTest {
 
         // Submit clinician inaccuracy feedback (accurate = false)
         mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary/feedback")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"auditLogId\":\"" + auditLogId + "\",\"accurate\":false}"))
                 .andExpect(status().isCreated())
@@ -145,6 +149,7 @@ class AiSummaryFeedbackIntegrationTest {
     @WithMockUser(username = "ai-unassigned@test.com", roles = "STAFF")
     void unassignedStaffCannotSubmitFeedback() throws Exception {
         mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary/feedback")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"auditLogId\":\"" + UUID.randomUUID() + "\",\"accurate\":true}"))
                 .andExpect(status().isForbidden());
@@ -155,6 +160,7 @@ class AiSummaryFeedbackIntegrationTest {
     void feedbackRequiresAuditLogIdAndMatchingPatient() throws Exception {
         // Missing auditLogId -> 400
         mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary/feedback")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"accurate\":true}"))
                 .andExpect(status().isBadRequest());
@@ -164,6 +170,7 @@ class AiSummaryFeedbackIntegrationTest {
                 "ai-provider@test.com", patient2.getId(), "GENERATE_SUMMARY", "llama3.1:8b", true, null, "Patient/mock-patient-2"));
 
         mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary/feedback")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"auditLogId\":\"" + otherPatientLog.getId() + "\",\"accurate\":true}"))
                 .andExpect(status().isBadRequest());

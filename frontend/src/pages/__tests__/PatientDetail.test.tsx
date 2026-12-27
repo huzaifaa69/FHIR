@@ -268,4 +268,72 @@ describe('PatientDetail', () => {
       expect(screen.getByTestId('access-denied-alert')).toHaveTextContent(/Access Denied \(403\)/i);
     });
   });
+
+  it('displays Patient Consent Required screen when pilot consent is missing and allows recording consent', async () => {
+    let consented = false;
+    (api.get as any).mockImplementation((url: string) => {
+      if (!consented) {
+        return Promise.reject({
+          response: {
+            status: 403,
+            data: {
+              code: 'CONSENT_REQUIRED',
+              message: 'Patient consent must be recorded before viewing clinical details or generating an AI summary.',
+            },
+          },
+        });
+      }
+      if (url === '/api/patients/p-consent') {
+        return Promise.resolve({
+          data: {
+            id: 'p-consent',
+            fhirId: 'opd-patient-1',
+            firstName: 'Rameshwar',
+            lastName: 'Kulkarni',
+            birthDate: '1968-04-14',
+            gender: 'male',
+            active: true,
+          },
+        });
+      }
+      if (url.endsWith('/consent')) {
+        return Promise.resolve({ data: { patientId: 'p-consent', consentRecorded: true } });
+      }
+      if (url.endsWith('/ai/summary/status')) {
+        return Promise.resolve({ data: { status: 'idle', cached: false } });
+      }
+      return Promise.resolve({ data: [] });
+    });
+
+    (api.put as any).mockImplementationOnce(() => {
+      consented = true;
+      return Promise.resolve({
+        data: { patientId: 'p-consent', consentRecorded: true, note: 'Signed form #12' },
+      });
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/patients/p-consent']}>
+        <Routes>
+          <Route path="/patients/:id" element={<PatientDetail />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('consent-required-alert')).toHaveTextContent(/Patient Consent Required/i);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Record Consent/i }));
+    fireEvent.change(screen.getByLabelText(/Consent Note/i), { target: { value: 'Signed form #12' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save Consent/i }));
+
+    await waitFor(() => {
+      expect(api.put).toHaveBeenCalledWith('/api/patients/p-consent/consent', {
+        consentRecorded: true,
+        note: 'Signed form #12',
+      });
+      expect(screen.getByText('Kulkarni, Rameshwar')).toBeInTheDocument();
+    });
+  });
 });

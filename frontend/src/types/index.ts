@@ -18,6 +18,22 @@ export interface Patient {
   allergyCount?: number;
   highCriticalityAllergyCount?: number;
   lastVisitDate?: string | null;
+  consentRecorded?: boolean;
+}
+
+export interface PatientConsent {
+  patientId: string;
+  consentRecorded: boolean;
+  consentDate?: string | null;
+  recordedBy?: string | null;
+  note?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface AuthSessionResponse {
+  expiresIn: number;
+  idleTimeoutMinutes: number;
+  user: User;
 }
 
 export interface Encounter {
@@ -39,6 +55,8 @@ export interface ActuatorInfoResponse {
   environment?: {
     profiles?: string[];
     demoMode?: boolean;
+    idleTimeoutMinutes?: number;
+    requireConsent?: boolean;
   };
 }
 

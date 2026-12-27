@@ -16,4 +16,6 @@ public interface EncounterRepository extends JpaRepository<Encounter, UUID> {
     @Query("SELECT e.patient.id, MAX(e.startTime) FROM Encounter e " +
            "WHERE e.patient.id IN :patientIds GROUP BY e.patient.id")
     List<Object[]> findLastVisitDatesByPatientIds(@Param("patientIds") Collection<UUID> patientIds);
+
+    void deleteByPatientId(UUID patientId);
 }

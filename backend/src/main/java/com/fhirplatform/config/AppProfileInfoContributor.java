@@ -33,9 +33,14 @@ public class AppProfileInfoContributor implements InfoContributor {
         boolean demoMode = !isProd && Arrays.stream(activeProfiles)
                 .anyMatch(p -> "dev".equalsIgnoreCase(p) || "demo".equalsIgnoreCase(p));
 
+        int idleTimeoutMinutes = environment.getProperty("app.auth.idle-timeout-minutes", Integer.class, 15);
+        boolean requireConsent = environment.getProperty("pilot.require-consent", Boolean.class, false);
+
         builder.withDetail("environment", Map.of(
                 "profiles", profiles,
-                "demoMode", demoMode
+                "demoMode", demoMode,
+                "idleTimeoutMinutes", idleTimeoutMinutes,
+                "requireConsent", requireConsent
         ));
     }
 }

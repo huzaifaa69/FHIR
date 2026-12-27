@@ -15,6 +15,7 @@ import com.fhirplatform.encounter.Encounter;
 import com.fhirplatform.medication.Medication;
 import com.fhirplatform.observation.Observation;
 import com.fhirplatform.patient.Patient;
+import com.fhirplatform.patient.PatientConsentService;
 import com.fhirplatform.patient.PatientRepository;
 import com.fhirplatform.security.PatientAuthorizationService;
 import jakarta.annotation.PreDestroy;
@@ -51,6 +52,7 @@ public class AiSummaryAsyncService {
     private final PatientRepository patientRepository;
     private final ClinicalService clinicalService;
     private final PatientAuthorizationService authorizationService;
+    private final PatientConsentService consentService;
     private final PatientContextBuilder contextBuilder;
     private final AiSummaryStatementParser statementParser;
     private final LlmProvider llmProvider;
@@ -101,6 +103,7 @@ public class AiSummaryAsyncService {
             PatientRepository patientRepository,
             ClinicalService clinicalService,
             PatientAuthorizationService authorizationService,
+            PatientConsentService consentService,
             PatientContextBuilder contextBuilder,
             AiSummaryStatementParser statementParser,
             LlmProvider llmProvider,
@@ -112,6 +115,7 @@ public class AiSummaryAsyncService {
         this.patientRepository = patientRepository;
         this.clinicalService = clinicalService;
         this.authorizationService = authorizationService;
+        this.consentService = consentService;
         this.contextBuilder = contextBuilder;
         this.statementParser = statementParser;
         this.llmProvider = llmProvider;
@@ -139,6 +143,8 @@ public class AiSummaryAsyncService {
     public StartOutcome startSummary(UUID patientId, String username, AiSummaryRequest request) {
         // 1. Authorize access BEFORE reading patient records, checking cache, or queueing jobs
         authorizationService.checkAccess(username, patientId);
+        // 1b. Enforce pilot consent requirement before reading records or queueing AI work
+        consentService.enforceConsentIfRequired(username, patientId, "AI_SUMMARY");
 
         String userQuestion = request != null ? request.getQuestion() : null;
         boolean regenerate = request != null && request.isRegenerate();
@@ -166,6 +172,8 @@ public class AiSummaryAsyncService {
     public AiSummaryStatusResponse getSummaryStatus(UUID patientId, String username, String question) {
         // 1. Authorize access BEFORE checking job state or cache
         authorizationService.checkAccess(username, patientId);
+        // 1b. Enforce pilot consent requirement
+        consentService.enforceConsentIfRequired(username, patientId, "AI_SUMMARY");
 
         ContextSnapshot snapshot = loadContextSnapshot(patientId, question);
         String currentHash = snapshot.recordsHash();
@@ -238,6 +246,13 @@ public class AiSummaryAsyncService {
             cacheRepository.deleteByPatientId(patientId);
             cacheRepository.flush();
         });
+    }
+
+    /**
+     * Removes any in-memory job status for a deleted patient so stale summaries cannot linger in memory.
+     */
+    public void evictPatientState(UUID patientId) {
+        jobs.remove(patientId);
     }
 
     /**

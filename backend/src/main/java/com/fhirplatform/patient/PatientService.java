@@ -35,35 +35,57 @@ public class PatientService {
     private final PatientAuthorizationService authorizationService;
     private final AllergyRepository allergyRepository;
     private final EncounterRepository encounterRepository;
+    private final PatientConsentRepository consentRepository;
+    private final PatientConsentService consentService;
+    private final PatientAccessAuditService accessAuditService;
 
     public PatientService(PatientRepository patientRepository,
                           PatientSyncService patientSyncService,
                           PatientAuthorizationService authorizationService,
                           AllergyRepository allergyRepository,
-                          EncounterRepository encounterRepository) {
+                          EncounterRepository encounterRepository,
+                          PatientConsentRepository consentRepository,
+                          PatientConsentService consentService,
+                          PatientAccessAuditService accessAuditService) {
         this.patientRepository = patientRepository;
         this.patientSyncService = patientSyncService;
         this.authorizationService = authorizationService;
         this.allergyRepository = allergyRepository;
         this.encounterRepository = encounterRepository;
+        this.consentRepository = consentRepository;
+        this.consentService = consentService;
+        this.accessAuditService = accessAuditService;
     }
 
     /**
-     * Gets a patient by local UUID after verifying patient-level access.
+     * Gets a patient by local UUID after verifying patient-level access, pilot consent,
+     * and recording a metadata-only patient view audit entry.
      */
     @Transactional(readOnly = true)
     public Optional<Patient> getPatientById(String username, UUID id) {
         authorizationService.checkAccess(username, id);
-        return patientRepository.findById(id);
+        consentService.enforceConsentIfRequired(username, id, "VIEW_PATIENT");
+        Optional<Patient> found = patientRepository.findById(id);
+        if (found.isPresent()) {
+            accessAuditService.record(username, id, "VIEW_PATIENT", "ALLOWED");
+        }
+        return found;
     }
 
     /**
-     * Gets a patient by FHIR ID after verifying patient-level access.
+     * Gets a patient by FHIR ID after verifying patient-level access, pilot consent,
+     * and recording a metadata-only patient view audit entry.
      */
     @Transactional(readOnly = true)
     public Optional<Patient> getPatientByFhirId(String username, String fhirId) {
         authorizationService.checkAccessByFhirId(username, fhirId);
-        return patientRepository.findByFhirId(fhirId);
+        Optional<Patient> found = patientRepository.findByFhirId(fhirId);
+        if (found.isPresent()) {
+            UUID patientId = found.get().getId();
+            consentService.enforceConsentIfRequired(username, patientId, "VIEW_PATIENT");
+            accessAuditService.record(username, patientId, "VIEW_PATIENT", "ALLOWED");
+        }
+        return found;
     }
 
     /**
@@ -102,7 +124,7 @@ public class PatientService {
         Page<Patient> page = getAllPatients(username, search, pageable);
         List<Patient> content = page.getContent();
         if (content.isEmpty()) {
-            return page.map(p -> PatientListItemDto.from(p, 0L, 0L, null));
+            return page.map(p -> PatientListItemDto.from(p, 0L, 0L, null, false));
         }
 
         List<UUID> patientIds = content.stream().map(Patient::getId).toList();
@@ -126,11 +148,14 @@ public class PatientService {
             }
         }
 
+        Set<UUID> consentedIds = new HashSet<>(consentRepository.findConsentedPatientIds(patientIds));
+
         return page.map(p -> PatientListItemDto.from(
                 p,
                 allergyCounts.getOrDefault(p.getId(), 0L),
                 highAllergyCounts.getOrDefault(p.getId(), 0L),
-                lastVisitDates.get(p.getId())
+                lastVisitDates.get(p.getId()),
+                consentedIds.contains(p.getId())
         ));
     }
 

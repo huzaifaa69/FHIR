@@ -6,6 +6,7 @@ import {
   Button,
   Card,
   CardContent,
+  Checkbox,
   Chip,
   CircularProgress,
   Dialog,
@@ -13,6 +14,7 @@ import {
   DialogContent,
   DialogTitle,
   FormControl,
+  FormControlLabel,
   Grid,
   InputLabel,
   MenuItem,
@@ -20,6 +22,7 @@ import {
   Select,
   Tab,
   Tabs,
+  TextField,
   Typography,
 } from '@mui/material';
 import {
@@ -32,13 +35,16 @@ import {
   Calendar,
   Stethoscope,
   ShieldAlert,
+  ShieldCheck,
   Lock,
+  Trash2,
   UserPlus,
 } from 'lucide-react';
 import api from '../api/axios';
 import { useCurrentUser } from '../context/UserContext';
 import type {
   Patient,
+  PatientConsent,
   Encounter,
   Observation,
   Medication,
@@ -101,8 +107,17 @@ const PatientDetail: React.FC = () => {
   const [syncing, setSyncing] = useState(false);
   const [syncNotice, setSyncNotice] = useState<{ severity: 'success' | 'error'; text: string } | null>(null);
   const [errorStatus, setErrorStatus] = useState<number | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [tabValue, setTabValue] = useState(0);
+
+  // Pilot consent state
+  const [consent, setConsent] = useState<PatientConsent | null>(null);
+  const [consentDialogOpen, setConsentDialogOpen] = useState(false);
+  const [consentChecked, setConsentChecked] = useState(true);
+  const [consentNote, setConsentNote] = useState('');
+  const [consentSubmitting, setConsentSubmitting] = useState(false);
+  const [consentError, setConsentError] = useState<string | null>(null);
 
   // Admin quick-assign dialog
   const [assignOpen, setAssignOpen] = useState(false);
@@ -112,6 +127,12 @@ const PatientDetail: React.FC = () => {
   const [assignSubmitting, setAssignSubmitting] = useState(false);
   const [assignError, setAssignError] = useState<string | null>(null);
 
+  // Admin permanent delete dialog
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deleteSubmitting, setDeleteSubmitting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
   const isAdmin = Boolean(user?.roles?.includes('ADMIN'));
 
   const fetchData = useCallback(async () => {
@@ -120,6 +141,7 @@ const PatientDetail: React.FC = () => {
       setLoading(true);
       setError('');
       setErrorStatus(null);
+      setErrorCode(null);
       const [patientRes, encRes, obsRes, medRes, apptRes, condRes, allergyRes] = await Promise.all([
         api.get<Patient>(`/api/patients/${id}`),
         api.get<Encounter[]>(`/api/patients/${id}/clinical/encounters`),
@@ -136,10 +158,26 @@ const PatientDetail: React.FC = () => {
       setAppointments(apptRes.data ?? []);
       setConditions(condRes.data ?? []);
       setAllergies(allergyRes.data ?? []);
+
+      // Fetch consent status softly so existing mocks without /consent keep working
+      Promise.resolve(api.get<PatientConsent>(`/api/patients/${id}/consent`))
+        .then((res) => {
+          if (res?.data) {
+            setConsent(res.data);
+          }
+        })
+        .catch(() => {});
     } catch (err: any) {
       const status = err?.response?.status ?? null;
+      const code = err?.response?.data?.code ?? null;
       setErrorStatus(status);
-      if (status === 403) {
+      setErrorCode(code);
+      if (status === 403 && code === 'CONSENT_REQUIRED') {
+        setError(
+          err?.response?.data?.message ||
+            'Patient consent must be recorded before viewing clinical details or generating an AI summary.'
+        );
+      } else if (status === 403) {
         setError(
           "You do not have permission to view this patient's records. Only assigned clinicians and administrators can access this chart."
         );
@@ -213,6 +251,103 @@ const PatientDetail: React.FC = () => {
     }
   };
 
+  const handleOpenConsentDialog = () => {
+    setConsentChecked(consent ? consent.consentRecorded : true);
+    setConsentNote(consent?.note || '');
+    setConsentError(null);
+    setConsentDialogOpen(true);
+  };
+
+  const handleSaveConsent = async () => {
+    if (!id) return;
+    setConsentSubmitting(true);
+    setConsentError(null);
+    try {
+      const res = await api.put<PatientConsent>(`/api/patients/${id}/consent`, {
+        consentRecorded: consentChecked,
+        note: consentNote.trim() || undefined,
+      });
+      setConsent(res.data);
+      setConsentDialogOpen(false);
+      await fetchData();
+      setSyncNotice({
+        severity: 'success',
+        text: consentChecked ? 'Patient consent recorded.' : 'Patient consent status updated.',
+      });
+    } catch (err: any) {
+      setConsentError(err?.response?.data?.message || 'Unable to save consent status.');
+    } finally {
+      setConsentSubmitting(false);
+    }
+  };
+
+  const handleDeletePatient = async () => {
+    if (!patient || deleteConfirmText.trim() !== 'DELETE') return;
+    setDeleteSubmitting(true);
+    setDeleteError(null);
+    try {
+      await api.delete(`/api/admin/patients/${patient.id}`);
+      setDeleteOpen(false);
+      navigate('/patients', { replace: true });
+    } catch (err: any) {
+      setDeleteError(err?.response?.data?.message || 'Failed to delete patient data.');
+    } finally {
+      setDeleteSubmitting(false);
+    }
+  };
+
+  const renderConsentDialog = () => (
+    <Dialog
+      open={consentDialogOpen}
+      onClose={() => !consentSubmitting && setConsentDialogOpen(false)}
+      fullWidth
+      maxWidth="xs"
+      aria-labelledby="consent-dialog-title"
+    >
+      <DialogTitle id="consent-dialog-title">Patient Pilot Consent</DialogTitle>
+      <DialogContent>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          Record whether informed consent has been obtained from this patient before accessing clinical records and AI summaries.
+        </Typography>
+        {consentError && (
+          <Alert severity="error" sx={{ mb: 2 }}>
+            {consentError}
+          </Alert>
+        )}
+        <FormControlLabel
+          control={
+            <Checkbox
+              checked={consentChecked}
+              onChange={(e) => setConsentChecked(e.target.checked)}
+              disabled={consentSubmitting}
+            />
+          }
+          label="Patient consent has been obtained and documented"
+        />
+        <TextField
+          id="consent-note-input"
+          label="Consent Note (optional)"
+          placeholder="e.g., Signed paper form #104 in OPD register"
+          fullWidth
+          multiline
+          minRows={2}
+          margin="normal"
+          value={consentNote}
+          onChange={(e) => setConsentNote(e.target.value)}
+          disabled={consentSubmitting}
+        />
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2 }}>
+        <Button onClick={() => setConsentDialogOpen(false)} disabled={consentSubmitting}>
+          Cancel
+        </Button>
+        <Button variant="contained" onClick={handleSaveConsent} disabled={consentSubmitting}>
+          {consentSubmitting ? 'Saving...' : 'Save Consent'}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+
   if (loading) {
     return (
       <Box
@@ -223,6 +358,37 @@ const PatientDetail: React.FC = () => {
         <Typography variant="body2" color="text.secondary">
           Loading patient chart...
         </Typography>
+      </Box>
+    );
+  }
+
+  if (errorStatus === 403 && errorCode === 'CONSENT_REQUIRED') {
+    return (
+      <Box>
+        <Button
+          startIcon={<ArrowLeft size={16} aria-hidden="true" />}
+          onClick={() => navigate('/patients')}
+          sx={{ mb: 2 }}
+        >
+          Back to Patients
+        </Button>
+        <Alert
+          severity="warning"
+          icon={<ShieldCheck size={20} aria-hidden="true" />}
+          data-testid="consent-required-alert"
+          sx={{ p: 2 }}
+          action={
+            <Button color="inherit" variant="outlined" size="small" onClick={handleOpenConsentDialog}>
+              Record Consent
+            </Button>
+          }
+        >
+          <Typography variant="subtitle1" sx={{ fontWeight: 700, mb: 0.5 }}>
+            Patient Consent Required
+          </Typography>
+          <Typography variant="body2">{error}</Typography>
+        </Alert>
+        {renderConsentDialog()}
       </Box>
     );
   }
@@ -351,6 +517,15 @@ const PatientDetail: React.FC = () => {
           </Box>
 
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+            <Button
+              variant="outlined"
+              size="small"
+              color={consent?.consentRecorded ? 'success' : 'inherit'}
+              startIcon={<ShieldCheck size={16} aria-hidden="true" />}
+              onClick={handleOpenConsentDialog}
+            >
+              {consent?.consentRecorded ? 'Consent Recorded' : 'Record Consent'}
+            </Button>
             {isAdmin && (
               <Button
                 variant="outlined"
@@ -370,6 +545,21 @@ const PatientDetail: React.FC = () => {
             >
               {syncing ? 'Syncing...' : 'Sync Clinical Data'}
             </Button>
+            {isAdmin && (
+              <Button
+                variant="outlined"
+                color="error"
+                size="small"
+                startIcon={<Trash2 size={16} aria-hidden="true" />}
+                onClick={() => {
+                  setDeleteConfirmText('');
+                  setDeleteError(null);
+                  setDeleteOpen(true);
+                }}
+              >
+                Delete Patient
+              </Button>
+            )}
           </Box>
         </Box>
       </Paper>
@@ -719,6 +909,53 @@ const PatientDetail: React.FC = () => {
             disabled={!selectedUserId || assignSubmitting || loadingUsers}
           >
             {assignSubmitting ? 'Assigning...' : 'Assign'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {renderConsentDialog()}
+
+      {/* Admin Permanent Patient Deletion Dialog */}
+      <Dialog
+        open={deleteOpen}
+        onClose={() => !deleteSubmitting && setDeleteOpen(false)}
+        fullWidth
+        maxWidth="xs"
+        aria-labelledby="delete-patient-dialog-title"
+      >
+        <DialogTitle id="delete-patient-dialog-title" sx={{ color: 'error.main' }}>
+          Permanently Delete Patient Data
+        </DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" sx={{ mb: 2 }}>
+            This permanently erases <strong>{patient.lastName}, {patient.firstName}</strong> ({patient.fhirId}) and all clinical records, AI summaries, clinician feedback, consent records, and assignments. Only a non-PHI deletion audit timestamp is retained.
+          </Typography>
+          {deleteError && (
+            <Alert severity="error" sx={{ mb: 2 }}>
+              {deleteError}
+            </Alert>
+          )}
+          <TextField
+            id="confirm-delete-input"
+            label='Type "DELETE" to confirm'
+            fullWidth
+            size="small"
+            value={deleteConfirmText}
+            onChange={(e) => setDeleteConfirmText(e.target.value)}
+            disabled={deleteSubmitting}
+          />
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setDeleteOpen(false)} disabled={deleteSubmitting}>
+            Cancel
+          </Button>
+          <Button
+            variant="contained"
+            color="error"
+            onClick={handleDeletePatient}
+            disabled={deleteConfirmText.trim() !== 'DELETE' || deleteSubmitting}
+          >
+            {deleteSubmitting ? 'Deleting...' : 'Delete Permanently'}
           </Button>
         </DialogActions>
       </Dialog>

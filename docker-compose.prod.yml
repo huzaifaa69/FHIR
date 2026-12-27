@@ -1,0 +1,97 @@
+# ============================================================
+# FHIR Patient Insights Platform — Supervised Clinic Pilot Prod
+# ============================================================
+# Hardened single-machine clinic deployment:
+# - Strictly prod profile (no dev/demo seeding, Swagger disabled)
+# - Zero default passwords or fallback secrets (all required in gitignored .env)
+# - PostgreSQL & backend are NOT exposed outside the Docker bridge network
+# - HTTPS TLS termination in Nginx with mounted gitignored ./certs/
+# ============================================================
+
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: fhir-pilot-postgres
+    environment:
+      POSTGRES_DB: ${DB_NAME:?DB_NAME must be set in .env}
+      POSTGRES_USER: ${DB_USERNAME:?DB_USERNAME must be set in .env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
+    volumes:
+      - postgres_prod_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:?DB_USERNAME must be set} -d ${DB_NAME:?DB_NAME must be set}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - fhir-prod-network
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: fhir-pilot-backend
+    environment:
+      - SPRING_PROFILES_ACTIVE=prod
+      - DB_HOST=db
+      - DB_PORT=5432
+      - DB_NAME=${DB_NAME:?DB_NAME must be set in .env}
+      - DB_USERNAME=${DB_USERNAME:?DB_USERNAME must be set in .env}
+      - DB_PASSWORD=${DB_PASSWORD:?DB_PASSWORD must be set in .env}
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set in .env (min 32 chars)}
+      - APP_COOKIE_SECURE=true
+      - APP_COOKIE_SAME_SITE=Strict
+      - APP_IDLE_TIMEOUT_MINUTES=${APP_IDLE_TIMEOUT_MINUTES:-15}
+      - PILOT_REQUIRE_CONSENT=${PILOT_REQUIRE_CONSENT:-true}
+      - FHIR_PROVIDER=${FHIR_PROVIDER:?FHIR_PROVIDER must be set in .env}
+      - FHIR_REMOTE_BASE_URL=${FHIR_REMOTE_BASE_URL:-}
+      - FHIR_REMOTE_TOKEN=${FHIR_REMOTE_TOKEN:-}
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-llama3.1:8b}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/actuator/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - fhir-prod-network
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: fhir-pilot-nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./certs:/etc/nginx/certs:ro
+      - ./frontend/nginx.ssl.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-check-certificate -qO- https://127.0.0.1:443/ > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - fhir-prod-network
+    restart: unless-stopped
+
+volumes:
+  postgres_prod_data:
+
+networks:
+  fhir-prod-network:
+    driver: bridge

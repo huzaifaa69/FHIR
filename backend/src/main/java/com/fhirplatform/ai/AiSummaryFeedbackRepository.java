@@ -7,4 +7,5 @@ import java.util.UUID;
 
 public interface AiSummaryFeedbackRepository extends JpaRepository<AiSummaryFeedback, UUID> {
     List<AiSummaryFeedback> findByPatientIdOrderByCreatedAtDesc(UUID patientId);
+    void deleteByPatientId(UUID patientId);
 }

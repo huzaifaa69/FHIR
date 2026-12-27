@@ -19,6 +19,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -79,7 +80,7 @@ class PatientApiIntegrationTest {
     @WithMockUser(username = "admin@test.com", roles = "ADMIN")
     void syncAndGetPatientFlow() throws Exception {
         String fhirId = "mock-patient-1";
-        mockMvc.perform(post("/api/patients/fhir/" + fhirId + "/sync"))
+        mockMvc.perform(post("/api/patients/fhir/" + fhirId + "/sync").with(csrf()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.fhirId").value(fhirId))
                 .andExpect(jsonPath("$.firstName").value("John"))
@@ -97,7 +98,7 @@ class PatientApiIntegrationTest {
     @Test
     @WithMockUser(username = "admin@test.com", roles = "ADMIN")
     void bulkSyncMasterPatientIndex() throws Exception {
-        mockMvc.perform(post("/api/patients/sync"))
+        mockMvc.perform(post("/api/patients/sync").with(csrf()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.synced").isNumber());
     }
@@ -105,7 +106,7 @@ class PatientApiIntegrationTest {
     @Test
     @WithMockUser(username = "staff@test.com", roles = "STAFF")
     void bulkSyncForbiddenForStaff() throws Exception {
-        mockMvc.perform(post("/api/patients/sync"))
+        mockMvc.perform(post("/api/patients/sync").with(csrf()))
                 .andExpect(status().isForbidden());
     }
 

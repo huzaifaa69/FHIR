@@ -17,4 +17,6 @@ public interface AllergyRepository extends JpaRepository<Allergy, UUID> {
            "SUM(CASE WHEN LOWER(COALESCE(a.criticality, '')) = 'high' THEN 1 ELSE 0 END) " +
            "FROM Allergy a WHERE a.patient.id IN :patientIds GROUP BY a.patient.id")
     List<Object[]> countAllergiesByPatientIds(@Param("patientIds") Collection<UUID> patientIds);
+
+    void deleteByPatientId(UUID patientId);
 }

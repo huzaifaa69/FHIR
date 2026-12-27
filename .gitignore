@@ -70,3 +70,7 @@ evaluation/__pycache__/
 
 # ===== Local Demo Runtime PIDs & Logs =====
 .demo-runtime/
+
+# ===== TLS Certificates & Database Backups (Never Commit) =====
+certs/
+backups/

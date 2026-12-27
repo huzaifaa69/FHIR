@@ -10,8 +10,10 @@ import com.fhirplatform.encounter.Encounter;
 import com.fhirplatform.medication.Medication;
 import com.fhirplatform.observation.Observation;
 import com.fhirplatform.patient.Patient;
+import com.fhirplatform.patient.PatientConsentService;
 import com.fhirplatform.patient.PatientRepository;
 import com.fhirplatform.security.PatientAuthorizationService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,12 +28,37 @@ public class PatientAiService {
     private final PatientRepository patientRepository;
     private final ClinicalService clinicalService;
     private final PatientAuthorizationService authorizationService;
+    private final PatientConsentService consentService;
     private final PatientContextBuilder contextBuilder;
     private final AiSummaryStatementParser statementParser;
     private final LlmProvider llmProvider;
     private final AiAuditLogRepository auditLogRepository;
     private final AiSummaryFeedbackRepository feedbackRepository;
     private final String model;
+
+    @Autowired
+    public PatientAiService(
+            PatientRepository patientRepository,
+            ClinicalService clinicalService,
+            PatientAuthorizationService authorizationService,
+            PatientConsentService consentService,
+            PatientContextBuilder contextBuilder,
+            AiSummaryStatementParser statementParser,
+            LlmProvider llmProvider,
+            AiAuditLogRepository auditLogRepository,
+            AiSummaryFeedbackRepository feedbackRepository,
+            @Value("${ollama.model:llama3.1:8b}") String model) {
+        this.patientRepository = patientRepository;
+        this.clinicalService = clinicalService;
+        this.authorizationService = authorizationService;
+        this.consentService = consentService;
+        this.contextBuilder = contextBuilder;
+        this.statementParser = statementParser;
+        this.llmProvider = llmProvider;
+        this.auditLogRepository = auditLogRepository;
+        this.feedbackRepository = feedbackRepository;
+        this.model = model;
+    }
 
     public PatientAiService(
             PatientRepository patientRepository,
@@ -42,22 +69,20 @@ public class PatientAiService {
             LlmProvider llmProvider,
             AiAuditLogRepository auditLogRepository,
             AiSummaryFeedbackRepository feedbackRepository,
-            @Value("${ollama.model:llama3.1:8b}") String model) {
-        this.patientRepository = patientRepository;
-        this.clinicalService = clinicalService;
-        this.authorizationService = authorizationService;
-        this.contextBuilder = contextBuilder;
-        this.statementParser = statementParser;
-        this.llmProvider = llmProvider;
-        this.auditLogRepository = auditLogRepository;
-        this.feedbackRepository = feedbackRepository;
-        this.model = model;
+            String model) {
+        this(patientRepository, clinicalService, authorizationService, null, contextBuilder,
+                statementParser, llmProvider, auditLogRepository, feedbackRepository, model);
     }
 
     @Transactional(readOnly = true)
     public AiSummaryResponse generatePatientSummary(UUID patientId, String username, AiSummaryRequest request) {
         // 1. Authorize access BEFORE reading any patient record or checking LLM availability
         authorizationService.checkAccess(username, patientId);
+
+        // 1b. Enforce pilot consent requirement before reading records or calling LLM
+        if (consentService != null) {
+            consentService.enforceConsentIfRequired(username, patientId, "AI_SUMMARY");
+        }
 
         // 2. Fetch Patient
         Patient patient = patientRepository.findById(patientId)

@@ -17,6 +17,7 @@ PostgreSQL 15 is the production relational database, managed with **Flyway** mig
 | `V10__add_ai_audit_metrics.sql` | Adds nullable prompt size, token, latency, and truncation metadata columns to `ai_audit_logs` |
 | `V11__create_conditions_and_allergies.sql` | Creates `conditions` and `allergies` tables with `TEXT` free-text columns (`display`, `substance_display`, `reaction_text`) |
 | `V12__create_ai_summary_cache.sql` | Creates `ai_summary_cache` (`patient_id` unique FK with `ON DELETE CASCADE`, `records_hash`, `summary_json TEXT`, `audit_log_id`, `created_at`) |
+| `V13__create_patient_consent_and_access_audit.sql` | Creates `patient_consents` (per-patient consent status, date, recorded_by, note) and `patient_access_audit_logs` (metadata-only patient view/consent/deletion audit trail) |
 
 ## Entity-Relationship Diagram
 
@@ -36,6 +37,7 @@ erDiagram
     patients ||--o{ conditions : has
     patients ||--o{ allergies : has
     patients ||--o| ai_summary_cache : caches_summary
+    patients ||--o| patient_consents : records_consent
     patients ||--o{ ai_summary_feedback : evaluated_for
     ai_audit_logs ||--o{ ai_summary_feedback : rated_by
 
@@ -177,8 +179,29 @@ erDiagram
         uuid audit_log_id FK
         timestamptz created_at
     }
+
+    patient_consents {
+        uuid id PK
+        uuid patient_id FK
+        boolean consent_recorded
+        timestamptz consent_date
+        varchar recorded_by
+        text note
+        timestamptz created_at
+        timestamptz updated_at
+    }
+
+    patient_access_audit_logs {
+        uuid id PK
+        varchar user_email
+        uuid patient_id
+        varchar action
+        varchar outcome
+        timestamptz created_at
+    }
 ```
 
 ## Network & Security Notes
-- In `docker-compose.yml`, PostgreSQL runs on the private `fhir-network` bridge and port `5432` is not published to the host.
-- `DB_PASSWORD` is required via environment variable (`${DB_PASSWORD:?...}`) with no fallback.
+- In both `docker-compose.yml` and `docker-compose.prod.yml`, PostgreSQL runs on an internal Docker bridge network and port `5432` is never published to the host.
+- `docker-compose.prod.yml` requires `DB_NAME`, `DB_USERNAME`, and `DB_PASSWORD` via a gitignored `.env` file with no defaults.
+- Compressed backups and restores are automated via `scripts/backup.ps1` and `scripts/restore.ps1`.

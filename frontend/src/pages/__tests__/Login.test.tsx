@@ -35,4 +35,15 @@ describe('Login Page', () => {
       expect(screen.getByText(/Invalid email or password/i)).toBeInTheDocument();
     });
   });
+
+  it('displays inactivity notice when redirected after idle logout', () => {
+    render(
+      <MemoryRouter initialEntries={['/login?reason=idle']}>
+        <Login />
+      </MemoryRouter>
+    );
+    expect(screen.getByTestId('idle-logout-notice')).toHaveTextContent(
+      /signed out due to inactivity/i
+    );
+  });
 });

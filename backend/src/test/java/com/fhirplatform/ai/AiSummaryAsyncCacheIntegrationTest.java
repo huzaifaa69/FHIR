@@ -32,6 +32,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -137,6 +138,7 @@ class AiSummaryAsyncCacheIntegrationTest {
 
         // 1. Start returns 202 pending
         mockMvc.perform(post("/api/patients/" + patient.getId() + "/ai/summary/start")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isAccepted())
@@ -165,6 +167,7 @@ class AiSummaryAsyncCacheIntegrationTest {
 
         // 3. Second /start returns 200 immediately from cache without invoking LLM again
         mockMvc.perform(post("/api/patients/" + patient.getId() + "/ai/summary/start")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isOk())
@@ -191,6 +194,7 @@ class AiSummaryAsyncCacheIntegrationTest {
 
         // Initial generation + cache population
         mockMvc.perform(post("/api/patients/" + patient.getId() + "/ai/summary/start")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isAccepted());
@@ -198,6 +202,7 @@ class AiSummaryAsyncCacheIntegrationTest {
 
         // Confirm cache hit before data change
         mockMvc.perform(post("/api/patients/" + patient.getId() + "/ai/summary/start")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isOk())
@@ -215,6 +220,7 @@ class AiSummaryAsyncCacheIntegrationTest {
 
         // Starting again misses cache -> 202 pending and calls LLM a second time
         mockMvc.perform(post("/api/patients/" + patient.getId() + "/ai/summary/start")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isAccepted())
@@ -241,6 +247,7 @@ class AiSummaryAsyncCacheIntegrationTest {
 
         // First generation populates cache
         mockMvc.perform(post("/api/patients/" + patient.getId() + "/ai/summary/start")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isAccepted());
@@ -248,6 +255,7 @@ class AiSummaryAsyncCacheIntegrationTest {
 
         // Regenerate clears cache and returns 202 pending
         mockMvc.perform(post("/api/patients/" + patient.getId() + "/ai/summary/start")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"regenerate\":true}"))
                 .andExpect(status().isAccepted())
@@ -266,6 +274,7 @@ class AiSummaryAsyncCacheIntegrationTest {
         when(llmProvider.isAvailable()).thenReturn(false);
 
         mockMvc.perform(post("/api/patients/" + patient.getId() + "/ai/summary/start")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isAccepted())
@@ -285,6 +294,7 @@ class AiSummaryAsyncCacheIntegrationTest {
     @WithMockUser(username = "async-unassigned@test.com", roles = "PROVIDER")
     void unassignedUserGets403OnStartStatusAndAdminPrewarm() throws Exception {
         mockMvc.perform(post("/api/patients/" + patient.getId() + "/ai/summary/start")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isForbidden())
@@ -296,6 +306,7 @@ class AiSummaryAsyncCacheIntegrationTest {
                 .andExpect(content().string(not(containsString("Kulkarni"))));
 
         mockMvc.perform(post("/api/admin/ai/summaries/prewarm")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isForbidden());
@@ -312,6 +323,7 @@ class AiSummaryAsyncCacheIntegrationTest {
                 new LlmGenerationResult("- No allergy information recorded.", 800, 15, 900L, 8192));
 
         mockMvc.perform(post("/api/admin/ai/summaries/prewarm")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isAccepted())
@@ -323,6 +335,7 @@ class AiSummaryAsyncCacheIntegrationTest {
 
         // Second prewarm detects both are already cached
         mockMvc.perform(post("/api/admin/ai/summaries/prewarm")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{}"))
                 .andExpect(status().isAccepted())

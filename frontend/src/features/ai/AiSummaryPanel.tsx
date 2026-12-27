@@ -195,6 +195,11 @@ const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
     } catch (err: any) {
       if (err.response?.status === 503) {
         setError('AI service is currently unavailable.');
+      } else if (err.response?.status === 403 && err.response?.data?.code === 'CONSENT_REQUIRED') {
+        setError(
+          err.response?.data?.message ||
+            'Patient consent must be recorded before generating an AI summary.'
+        );
       } else {
         setError(err.response?.data?.message || 'An unexpected error occurred while generating AI summary.');
       }

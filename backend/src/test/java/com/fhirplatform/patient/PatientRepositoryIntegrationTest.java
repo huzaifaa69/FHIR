@@ -40,6 +40,12 @@ class PatientRepositoryIntegrationTest extends PostgresIntegrationTest {
     @Autowired
     private AiSummaryCacheRepository aiSummaryCacheRepository;
 
+    @Autowired
+    private PatientConsentRepository patientConsentRepository;
+
+    @Autowired
+    private PatientAccessAuditLogRepository patientAccessAuditLogRepository;
+
     @Test
     void testSaveAndRetrievePatientInPostgres() {
         Patient patient = new Patient("test-fhir-1", "Integration", "Test", LocalDate.of(1990, 1, 1), "male");
@@ -145,5 +151,62 @@ class PatientRepositoryIntegrationTest extends PostgresIntegrationTest {
         assertThat(reloaded.getRecordsHash()).isEqualTo(hash);
         assertThat(reloaded.getSummaryJson()).isEqualTo(json);
         assertThat(reloaded.getAuditLogId()).isEqualTo(audit.getId());
+    }
+
+    @Test
+    void testSaveAndRetrieveConsentAndAccessAuditInPostgres() {
+        Patient patient = patientRepository.save(
+                new Patient("test-fhir-consent", "Consent", "Patient", LocalDate.of(1982, 7, 19), "female")
+        );
+        Instant now = Instant.now();
+        patientConsentRepository.save(new PatientConsent(
+                patient, true, now, "provider@clinic.test", "Signed paper pilot consent form"));
+        PatientAccessAuditLog audit = patientAccessAuditLogRepository.save(
+                new PatientAccessAuditLog("provider@clinic.test", patient.getId(), "VIEW_PATIENT", "ALLOWED"));
+
+        PatientConsent reloadedConsent = patientConsentRepository.findByPatientId(patient.getId()).orElseThrow();
+        assertThat(reloadedConsent.isConsentRecorded()).isTrue();
+        assertThat(reloadedConsent.getRecordedBy()).isEqualTo("provider@clinic.test");
+        assertThat(reloadedConsent.getNote()).isEqualTo("Signed paper pilot consent form");
+
+        assertThat(patientAccessAuditLogRepository.findById(audit.getId())).isPresent();
+    }
+
+    @Test
+    void testCompressedPgDumpBackupAndRestoreRoundTripInPostgres() throws Exception {
+        Patient patient = patientRepository.save(
+                new Patient("test-fhir-backup-rt", "Backup", "Restore", LocalDate.of(1977, 11, 2), "male")
+        );
+        patientConsentRepository.save(new PatientConsent(
+                patient, true, Instant.now(), "admin@clinic.test", "Backup verification consent"));
+
+        // 1. Dump compressed backup inside the PostgreSQL container (same command as scripts/backup.ps1)
+        var dumpResult = postgres.execInContainer(
+                "sh", "-c",
+                "pg_dump --clean --if-exists --no-owner --no-privileges -U test -d fhirtest | gzip > /tmp/roundtrip.sql.gz && test -s /tmp/roundtrip.sql.gz"
+        );
+        assertThat(dumpResult.getExitCode())
+                .as("pg_dump stderr: %s", dumpResult.getStderr())
+                .isEqualTo(0);
+
+        // 2. Delete the patient from the live database to simulate data loss
+        patientRepository.deleteById(patient.getId());
+        patientRepository.flush();
+        assertThat(patientRepository.findByFhirId("test-fhir-backup-rt")).isEmpty();
+
+        // 3. Restore from the compressed backup (same pipeline as scripts/restore.ps1)
+        var restoreResult = postgres.execInContainer(
+                "sh", "-c",
+                "gunzip -c /tmp/roundtrip.sql.gz | psql -v ON_ERROR_STOP=1 -U test -d fhirtest && rm -f /tmp/roundtrip.sql.gz"
+        );
+        assertThat(restoreResult.getExitCode())
+                .as("psql restore stderr: %s", restoreResult.getStderr())
+                .isEqualTo(0);
+
+        // 4. Confirm both the patient and its consent record were fully restored
+        Patient restored = patientRepository.findByFhirId("test-fhir-backup-rt").orElseThrow();
+        assertThat(restored.getFirstName()).isEqualTo("Backup");
+        assertThat(restored.getLastName()).isEqualTo("Restore");
+        assertThat(patientConsentRepository.existsByPatientIdAndConsentRecordedTrue(restored.getId())).isTrue();
     }
 }

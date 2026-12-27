@@ -18,20 +18,29 @@ import {
 import { Users, LogOut, Activity, Menu } from 'lucide-react';
 import DemoBanner from '../components/DemoBanner';
 import { useCurrentUser } from '../context/UserContext';
+import { useIdleLogout } from '../hooks/useIdleLogout';
 
 const DRAWER_WIDTH = 240;
 
 const DashboardLayout: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { user } = useCurrentUser();
+  const { user, idleTimeoutMinutes, logout } = useCurrentUser();
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const handleLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('refreshToken');
-    navigate('/login');
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login', { replace: true });
   };
+
+  useIdleLogout({
+    enabled: Boolean(user),
+    timeoutMinutes: idleTimeoutMinutes,
+    onIdle: async () => {
+      await logout();
+      navigate('/login?reason=idle', { replace: true });
+    },
+  });
 
   const navItems = [
     { text: 'Patients', icon: <Users size={20} aria-hidden="true" />, path: '/patients' },

@@ -21,13 +21,15 @@ public record PatientListItemDto(
         Instant lastSyncedAt,
         long allergyCount,
         long highCriticalityAllergyCount,
-        Instant lastVisitDate
+        Instant lastVisitDate,
+        boolean consentRecorded
 ) {
     public static PatientListItemDto from(
             Patient patient,
             long allergyCount,
             long highCriticalityAllergyCount,
-            Instant lastVisitDate) {
+            Instant lastVisitDate,
+            boolean consentRecorded) {
         return new PatientListItemDto(
                 patient.getId(),
                 patient.getFhirId(),
@@ -39,7 +41,8 @@ public record PatientListItemDto(
                 patient.getLastSyncedAt(),
                 allergyCount,
                 highCriticalityAllergyCount,
-                lastVisitDate
+                lastVisitDate,
+                consentRecorded
         );
     }
 }

@@ -4,40 +4,79 @@ const baseURL = import.meta.env.VITE_API_URL || '';
 
 const api = axios.create({
   baseURL,
+  withCredentials: true,
+  xsrfCookieName: 'XSRF-TOKEN',
+  xsrfHeaderName: 'X-XSRF-TOKEN',
+  withXSRFToken: true,
 });
 
 interface RetryableRequestConfig extends AxiosRequestConfig {
   _retry?: boolean;
 }
 
-let refreshPromise: Promise<string> | null = null;
+let refreshPromise: Promise<void> | null = null;
+let csrfPromise: Promise<string | null> | null = null;
 
-function clearTokensAndRedirect(): void {
-  localStorage.removeItem('token');
-  localStorage.removeItem('refreshToken');
-  if (window.location.pathname !== '/login') {
+export function getCookieValue(name: string): string | null {
+  if (typeof document === 'undefined' || !document.cookie) {
+    return null;
+  }
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = document.cookie.match(new RegExp(`(?:^|;\\s*)${escaped}=([^;]*)`));
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+async function ensureCsrfToken(): Promise<string | null> {
+  const existing = getCookieValue('XSRF-TOKEN');
+  if (existing) {
+    return existing;
+  }
+  if (!csrfPromise) {
+    csrfPromise = axios
+      .get(`${baseURL}/api/auth/csrf`, { withCredentials: true })
+      .then(() => getCookieValue('XSRF-TOKEN'))
+      .catch(() => null)
+      .finally(() => {
+        csrfPromise = null;
+      });
+  }
+  return csrfPromise;
+}
+
+function redirectToLogin(): void {
+  if (
+    typeof window !== 'undefined' &&
+    window.location.pathname !== '/login' &&
+    window.location.pathname !== '/register'
+  ) {
     window.location.href = '/login';
   }
 }
 
-async function requestNewAccessToken(refreshToken: string): Promise<string> {
-  const response = await axios.post(`${baseURL}/api/auth/refresh`, { refreshToken });
-  const newAccessToken: string = response.data.accessToken;
-  if (!newAccessToken) {
-    throw new Error('Missing accessToken in refresh response');
-  }
-  localStorage.setItem('token', newAccessToken);
-  if (response.data.refreshToken) {
-    localStorage.setItem('refreshToken', response.data.refreshToken);
-  }
-  return newAccessToken;
+async function rotateSessionCookies(): Promise<void> {
+  const csrfToken = await ensureCsrfToken();
+  await axios.post(
+    `${baseURL}/api/auth/refresh`,
+    {},
+    {
+      withCredentials: true,
+      headers: csrfToken ? { 'X-XSRF-TOKEN': csrfToken } : undefined,
+    }
+  );
 }
 
 api.interceptors.request.use(
-  (config) => {
-    const token = localStorage.getItem('token');
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
+  async (config) => {
+    config.withCredentials = true;
+    const method = (config.method || 'get').toLowerCase();
+    const isMutating = method === 'post' || method === 'put' || method === 'patch' || method === 'delete';
+
+    if (isMutating) {
+      const csrfToken = await ensureCsrfToken();
+      if (csrfToken) {
+        config.headers = config.headers ?? {};
+        (config.headers as Record<string, string>)['X-XSRF-TOKEN'] = csrfToken;
+      }
     }
     return config;
   },
@@ -50,35 +89,31 @@ api.interceptors.response.use(
     const originalRequest = error.config as RetryableRequestConfig | undefined;
     const status = error.response?.status;
     const requestUrl = originalRequest?.url || '';
-    const isAuthEndpoint =
+    const isAuthLifecycleEndpoint =
       requestUrl.includes('/api/auth/login') ||
       requestUrl.includes('/api/auth/register') ||
-      requestUrl.includes('/api/auth/refresh');
+      requestUrl.includes('/api/auth/refresh') ||
+      requestUrl.includes('/api/auth/logout') ||
+      requestUrl.includes('/api/auth/csrf');
 
-    if (status === 401 && originalRequest && !originalRequest._retry && !isAuthEndpoint) {
-      const refreshToken = localStorage.getItem('refreshToken');
-      if (refreshToken) {
-        originalRequest._retry = true;
-        try {
-          if (!refreshPromise) {
-            refreshPromise = requestNewAccessToken(refreshToken).finally(() => {
-              refreshPromise = null;
-            });
-          }
-          const newAccessToken = await refreshPromise;
-          originalRequest.headers = {
-            ...originalRequest.headers,
-            Authorization: `Bearer ${newAccessToken}`,
-          };
-          return api(originalRequest);
-        } catch (refreshError) {
-          clearTokensAndRedirect();
-          return Promise.reject(refreshError);
+    if (status === 401 && originalRequest && !originalRequest._retry && !isAuthLifecycleEndpoint) {
+      originalRequest._retry = true;
+      try {
+        if (!refreshPromise) {
+          refreshPromise = rotateSessionCookies().finally(() => {
+            refreshPromise = null;
+          });
         }
+        await refreshPromise;
+        return api(originalRequest);
+      } catch (refreshError) {
+        if (!requestUrl.includes('/api/auth/me')) {
+          redirectToLogin();
+        }
+        return Promise.reject(refreshError);
       }
-      clearTokensAndRedirect();
-    } else if (status === 401 && !isAuthEndpoint) {
-      clearTokensAndRedirect();
+    } else if (status === 401 && !isAuthLifecycleEndpoint && !requestUrl.includes('/api/auth/me')) {
+      redirectToLogin();
     }
 
     return Promise.reject(error);

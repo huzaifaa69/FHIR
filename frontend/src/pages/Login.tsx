@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Box,
   Card,
@@ -13,23 +13,29 @@ import {
 import { Activity } from 'lucide-react';
 import api from '../api/axios';
 import DemoBanner from '../components/DemoBanner';
+import { useCurrentUser } from '../context/UserContext';
+import type { AuthSessionResponse } from '../types';
 
 const Login: React.FC = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const { setAuthenticatedSession } = useCurrentUser();
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  const isIdleSignOut = searchParams.get('reason') === 'idle';
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setLoading(true);
     try {
-      const response = await api.post('/api/auth/login', { email, password });
-      localStorage.setItem('token', response.data.accessToken);
-      if (response.data.refreshToken) {
-        localStorage.setItem('refreshToken', response.data.refreshToken);
+      const response = await api.post<AuthSessionResponse>('/api/auth/login', { email, password });
+      if (response.data?.user) {
+        setAuthenticatedSession(response.data.user, response.data.idleTimeoutMinutes);
       }
       navigate('/patients', { replace: true });
     } catch (err: any) {
@@ -63,6 +69,12 @@ const Login: React.FC = () => {
             <Typography variant="body1" align="center" color="text.secondary" sx={{ mb: 3 }}>
               Sign in to access patient clinical data.
             </Typography>
+
+            {isIdleSignOut && !error && (
+              <Alert severity="info" role="status" data-testid="idle-logout-notice" sx={{ mb: 2.5 }}>
+                You were signed out due to inactivity. Please sign in again.
+              </Alert>
+            )}
 
             {error && (
               <Alert severity="error" role="alert" sx={{ mb: 2.5 }}>

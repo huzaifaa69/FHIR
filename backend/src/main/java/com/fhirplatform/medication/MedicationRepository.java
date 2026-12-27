@@ -8,4 +8,5 @@ import java.util.UUID;
 public interface MedicationRepository extends JpaRepository<Medication, UUID> {
     Optional<Medication> findByFhirId(String fhirId);
     List<Medication> findByPatientIdOrderByAuthoredOnDesc(UUID patientId);
+    void deleteByPatientId(UUID patientId);
 }

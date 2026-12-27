@@ -21,6 +21,7 @@ import java.util.UUID;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -52,6 +53,7 @@ public class PatientAiControllerTest {
     void testAiEndpointRequiresAuthentication() throws Exception {
         UUID patientId = UUID.randomUUID();
         mockMvc.perform(post("/api/patients/{id}/ai/summary", patientId)
+                .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(new AiSummaryRequest())))
                 .andExpect(status().isUnauthorized()); // 401
@@ -66,6 +68,7 @@ public class PatientAiControllerTest {
                 .thenThrow(new LlmProviderException("Service Unavailable"));
 
         mockMvc.perform(post("/api/patients/{id}/ai/summary", patientId)
+                .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(new AiSummaryRequest())))
                 .andExpect(status().isServiceUnavailable()) // 503
@@ -82,6 +85,7 @@ public class PatientAiControllerTest {
                 .thenReturn(mockResponse);
 
         mockMvc.perform(post("/api/patients/{id}/ai/summary", patientId)
+                .with(csrf())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(new AiSummaryRequest())))
                 .andExpect(status().isOk())

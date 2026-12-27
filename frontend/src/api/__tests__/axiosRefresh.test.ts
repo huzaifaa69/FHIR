@@ -2,10 +2,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import axios from 'axios';
 import api from '../axios';
 
-describe('axios refresh token interceptor', () => {
+describe('axios cookie-based refresh and CSRF interceptor', () => {
   const originalAdapter = api.defaults.adapter;
 
   beforeEach(() => {
+    document.cookie = 'XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
     localStorage.clear();
     vi.restoreAllMocks();
   });
@@ -15,14 +16,40 @@ describe('axios refresh token interceptor', () => {
     vi.restoreAllMocks();
   });
 
-  it('refreshes expired access token on 401 and retries original request', async () => {
-    localStorage.setItem('token', 'expired-access-token');
-    localStorage.setItem('refreshToken', 'valid-refresh-token');
+  it('attaches X-XSRF-TOKEN header from cookie on mutating requests without using localStorage', async () => {
+    document.cookie = 'XSRF-TOKEN=csrf-cookie-value-123; path=/';
+
+    let seenHeader: unknown;
+    let seenCredentials: unknown;
+    api.defaults.adapter = async (config) => {
+      seenHeader = (config.headers as Record<string, unknown>)?.['X-XSRF-TOKEN'];
+      seenCredentials = config.withCredentials;
+      return {
+        data: { ok: true },
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+      };
+    };
+
+    const res = await api.post('/api/patients/sync');
+
+    expect(res.data.ok).toBe(true);
+    expect(seenCredentials).toBe(true);
+    expect(seenHeader).toBe('csrf-cookie-value-123');
+    expect(localStorage.getItem('token')).toBeNull();
+    expect(localStorage.getItem('refreshToken')).toBeNull();
+  });
+
+  it('rotates HttpOnly cookies on 401 via /api/auth/refresh and retries original request', async () => {
+    document.cookie = 'XSRF-TOKEN=csrf-abc; path=/';
 
     const postSpy = vi.spyOn(axios, 'post').mockResolvedValueOnce({
       data: {
-        accessToken: 'fresh-access-token',
-        refreshToken: 'fresh-refresh-token',
+        expiresIn: 900,
+        idleTimeoutMinutes: 15,
+        user: { id: 'u1', email: 'provider@demo.com', firstName: 'Jordan', lastName: 'Lee', roles: ['PROVIDER'] },
       },
     });
 
@@ -36,7 +63,7 @@ describe('axios refresh token interceptor', () => {
         throw err;
       }
       return {
-        data: { ok: true, authHeader: config.headers?.Authorization },
+        data: { ok: true },
         status: 200,
         statusText: 'OK',
         headers: {},
@@ -49,17 +76,20 @@ describe('axios refresh token interceptor', () => {
     expect(attempts).toBe(2);
     expect(postSpy).toHaveBeenCalledWith(
       expect.stringContaining('/api/auth/refresh'),
-      { refreshToken: 'valid-refresh-token' }
+      {},
+      expect.objectContaining({
+        withCredentials: true,
+        headers: { 'X-XSRF-TOKEN': 'csrf-abc' },
+      })
     );
-    expect(localStorage.getItem('token')).toBe('fresh-access-token');
-    expect(localStorage.getItem('refreshToken')).toBe('fresh-refresh-token');
-    expect(res.data.authHeader).toBe('Bearer fresh-access-token');
+    expect(res.data.ok).toBe(true);
+    // Tokens are never persisted to localStorage
+    expect(localStorage.getItem('token')).toBeNull();
+    expect(localStorage.getItem('refreshToken')).toBeNull();
   });
 
-  it('clears tokens when refresh fails', async () => {
-    localStorage.setItem('token', 'expired-access-token');
-    localStorage.setItem('refreshToken', 'expired-refresh-token');
-
+  it('rejects cleanly when cookie refresh fails without writing to localStorage', async () => {
+    document.cookie = 'XSRF-TOKEN=csrf-abc; path=/';
     vi.spyOn(axios, 'post').mockRejectedValueOnce({ response: { status: 401 } });
 
     api.defaults.adapter = async (config) => {

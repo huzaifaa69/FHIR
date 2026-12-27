@@ -25,3 +25,10 @@ ollama:
 app:
   jwt:
     secret: ${JWT_SECRET:local-dev-only-jwt-secret-key-at-least-32-chars}
+  auth:
+    cookie-secure: ${APP_COOKIE_SECURE:false}
+    cookie-same-site: ${APP_COOKIE_SAME_SITE:Strict}
+    idle-timeout-minutes: ${APP_IDLE_TIMEOUT_MINUTES:15}
+
+pilot:
+  require-consent: ${PILOT_REQUIRE_CONSENT:false}

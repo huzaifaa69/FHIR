@@ -23,7 +23,7 @@ import org.testcontainers.DockerClientFactory;
 public abstract class PostgresIntegrationTest {
 
     @Container
-    static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:15-alpine")
+    protected static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:15-alpine")
             .withDatabaseName("fhirtest")
             .withUsername("test")
             .withPassword("test");

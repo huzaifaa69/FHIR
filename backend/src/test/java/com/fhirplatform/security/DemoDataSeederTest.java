@@ -11,14 +11,18 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -89,12 +93,17 @@ class DemoDataSeederTest {
         assertThat(clinicalService.getEncounters(opd7.getId()).size()).isGreaterThan(25);
 
         for (String email : new String[]{"admin@demo.com", "provider@demo.com", "staff@demo.com"}) {
-            mockMvc.perform(post("/api/auth/login")
+            MvcResult loginRes = mockMvc.perform(post("/api/auth/login")
+                            .with(csrf())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(new LoginRequest(email, "Demo123!"))))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.accessToken").isNotEmpty())
-                    .andExpect(jsonPath("$.user.email").value(email));
+                    .andExpect(jsonPath("$.accessToken").doesNotExist())
+                    .andExpect(jsonPath("$.user.email").value(email))
+                    .andReturn();
+            List<String> setCookies = loginRes.getResponse().getHeaders(HttpHeaders.SET_COOKIE);
+            assertThat(setCookies).anyMatch(c -> c.startsWith("access_token=") && c.contains("HttpOnly"));
+            assertThat(setCookies).anyMatch(c -> c.startsWith("refresh_token=") && c.contains("HttpOnly"));
         }
     }
 
