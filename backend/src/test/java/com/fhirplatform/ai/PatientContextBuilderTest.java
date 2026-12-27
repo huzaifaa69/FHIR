@@ -435,4 +435,90 @@ class PatientContextBuilderTest {
         assertThat(latestResults.get(3).sources()).extracting(PatientContext.SourceReference::resourceId)
                 .containsExactly("cr-4", "cr-3", "cr-2");
     }
+
+    @Test
+    void latestResultsIncludesEveryDistinctNumericTestAcrossMoreThan30ObservationsWhilePromptRemainsCapped() {
+        Patient patient = new Patient("opd-patient-7", "Srinivas", "Rao", LocalDate.of(1958, 3, 15), "male");
+        Instant latestBase = Instant.parse("2026-11-20T10:00:00Z");
+
+        List<Observation> observations = new ArrayList<>();
+
+        // 24 recent observations across 3 tests (these fill and exceed the 20-observation LLM prompt cap)
+        for (int i = 0; i < 8; i++) {
+            Instant ts = latestBase.minus(i * 10L, ChronoUnit.DAYS);
+            observations.add(new Observation("bp-" + i, patient, null, "final", "vital-signs", "85354-9",
+                    "Blood pressure", (130 + i) + "/" + (80 + i), "mmHg", ts));
+            observations.add(new Observation("pulse-" + i, patient, null, "final", "vital-signs", "8867-4",
+                    "Pulse rate", String.valueOf(72 + i), "/min", ts.minus(1, ChronoUnit.MINUTES)));
+            observations.add(new Observation("fbs-" + i, patient, null, "final", "laboratory", "1558-6",
+                    "Fasting blood glucose", String.valueOf(115 + i), "mg/dL", ts.minus(2, ChronoUnit.MINUTES)));
+        }
+
+        // 11 older observations across 4 additional distinct numeric tests (all outside the top 20 LLM cap)
+        observations.add(new Observation("hba1c-new", patient, null, "final", "laboratory", "4548-4",
+                "Hemoglobin A1c", "7.8", "%", Instant.parse("2026-06-01T09:00:00Z")));
+        observations.add(new Observation("hba1c-old", patient, null, "final", "laboratory", "4548-4",
+                "Hemoglobin A1c", "8.2", "%", Instant.parse("2025-12-01T09:00:00Z")));
+        observations.add(new Observation("cr-new", patient, null, "final", "laboratory", "2160-0",
+                "Serum Creatinine", "1.45", "mg/dL", Instant.parse("2026-05-15T09:00:00Z")));
+        observations.add(new Observation("cr-mid", patient, null, "final", "laboratory", "2160-0",
+                "Serum Creatinine", "1.38", "mg/dL", Instant.parse("2025-11-15T09:00:00Z")));
+        observations.add(new Observation("cr-old", patient, null, "final", "laboratory", "2160-0",
+                "Serum Creatinine", "1.30", "mg/dL", Instant.parse("2025-05-15T09:00:00Z")));
+        observations.add(new Observation("cr-oldest", patient, null, "final", "laboratory", "2160-0",
+                "Serum Creatinine", "1.20", "mg/dL", Instant.parse("2024-11-15T09:00:00Z")));
+        observations.add(new Observation("ldl-1", patient, null, "final", "laboratory", "13457-7",
+                "LDL Cholesterol", "118", "mg/dL", Instant.parse("2026-04-10T09:00:00Z")));
+        observations.add(new Observation("tsh-2", patient, null, "final", "laboratory", "3016-3",
+                "TSH", "3.4", "uIU/mL", Instant.parse("2026-03-20T09:00:00Z")));
+        observations.add(new Observation("tsh-1", patient, null, "final", "laboratory", "3016-3",
+                "TSH", "4.1", "uIU/mL", Instant.parse("2025-09-20T09:00:00Z")));
+        observations.add(new Observation("wt-2", patient, null, "final", "vital-signs", "29463-7",
+                "Body Weight", "74.5", "kg", Instant.parse("2026-02-10T09:00:00Z")));
+        observations.add(new Observation("wt-1", patient, null, "final", "vital-signs", "29463-7",
+                "Body Weight", "76.0", "kg", Instant.parse("2025-08-10T09:00:00Z")));
+
+        assertThat(observations).hasSize(35); // > 30 observations across 8 distinct numeric tests
+        Collections.shuffle(observations);
+
+        PatientContext context = builder.buildContext(patient, observations, List.of(), List.of(), null);
+
+        // 1. LLM prompt MUST remain capped at 20 observations
+        assertThat(context.promptText()).contains("Observations shown: 20 of 35 total (most recent only).");
+        assertThat(context.sourceReferences().stream()
+                .filter(s -> "Observation".equals(s.resourceType()))
+                .count()).isEqualTo(20);
+        assertThat(context.promptText()).doesNotContain("Observation/tsh-2");
+        assertThat(context.promptText()).doesNotContain("Observation/ldl-1");
+
+        // 2. Code-generated "Latest results" MUST include ALL 8 distinct numeric tests from the database
+        List<SummaryStatement> latestResults = context.recordFacts().stream()
+                .filter(s -> !s.sources().isEmpty() && s.sources().stream().allMatch(src -> "Observation".equals(src.resourceType())))
+                .toList();
+
+        assertThat(latestResults).hasSize(8);
+        assertThat(latestResults).allSatisfy(s -> {
+            assertThat(s.origin()).isEqualTo(SummaryStatement.ORIGIN_RECORDS);
+            assertThat(s.verified()).isTrue();
+            assertThat(s.text()).doesNotContain("|");
+        });
+
+        List<String> texts = latestResults.stream().map(SummaryStatement::text).toList();
+        assertThat(texts.get(0)).startsWith("Blood pressure 130/80 mmHg on 2026-11-20 (earlier:");
+        assertThat(texts.get(1)).isEqualTo("Body Weight 74.5 kg on 2026-02-10 (earlier: 76.0 on 2025-08-10)");
+        assertThat(texts.get(2)).startsWith("Fasting blood glucose 115 mg/dL on 2026-11-20 (earlier:");
+        assertThat(texts.get(3)).isEqualTo("Hemoglobin A1c 7.8 % on 2026-06-01 (earlier: 8.2 on 2025-12-01)");
+        assertThat(texts.get(4)).isEqualTo("LDL Cholesterol 118 mg/dL on 2026-04-10");
+        assertThat(texts.get(5)).startsWith("Pulse rate 72 /min on 2026-11-20 (earlier:");
+        assertThat(texts.get(6)).isEqualTo("Serum Creatinine 1.45 mg/dL on 2026-05-15 (earlier: 1.38 on 2025-11-15, 1.30 on 2025-05-15)");
+        assertThat(texts.get(7)).isEqualTo("TSH 3.4 uIU/mL on 2026-03-20 (earlier: 4.1 on 2025-09-20)");
+
+        // Verify older distinct test carries its real database Observation source tags
+        assertThat(latestResults.get(6).sources())
+                .extracting(PatientContext.SourceReference::resourceId)
+                .containsExactly("cr-new", "cr-mid", "cr-old");
+        assertThat(latestResults.get(7).sources())
+                .extracting(PatientContext.SourceReference::resourceId)
+                .containsExactly("tsh-2", "tsh-1");
+    }
 }
