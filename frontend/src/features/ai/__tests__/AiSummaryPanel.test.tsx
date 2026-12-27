@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import AiSummaryPanel from '../AiSummaryPanel';
 import api from '../../../api/axios';
 import { vi } from 'vitest';
@@ -217,6 +217,90 @@ describe('AiSummaryPanel', () => {
 
     expect(screen.queryByText(/System\/RECORD COUNTS/i)).not.toBeInTheDocument();
     expect(screen.queryByText('Unverified')).not.toBeInTheDocument();
+  });
+
+  it('renders separate From the records and AI overview blocks in order with scoped disclaimer and feedback', async () => {
+    (api.get as any).mockResolvedValueOnce({
+      data: {
+        status: 'ready',
+        cached: false,
+        generatedAt: '2026-11-12T10:00:00Z',
+        summary: {
+          auditLogId: 'audit-split',
+          patientId: mockPatientId,
+          summary: '- Four outpatient visits recorded [RECORD COUNTS].',
+          statements: [
+            {
+              text: 'Allergy to Penicillin (high criticality) — Generalized skin rash and hives.',
+              sources: [{ resourceType: 'AllergyIntolerance', resourceId: 'opd1-alg-1', date: '2025-01-15' }],
+              verified: true,
+              origin: 'records',
+            },
+            {
+              text: 'Active conditions (2): Type 2 diabetes mellitus (onset 2025), Essential hypertension (onset 2025).',
+              sources: [{ resourceType: 'Condition', resourceId: 'opd1-cond-1', date: '2025-01-15' }],
+              verified: true,
+              origin: 'records',
+            },
+            {
+              text: 'Active medications (2): Metformin 500 mg 1-0-1 after food; Telmisartan 40 mg OD',
+              sources: [{ resourceType: 'MedicationRequest', resourceId: 'opd1-med-1', date: '2026-11-12' }],
+              verified: true,
+              origin: 'records',
+            },
+            {
+              text: 'Four outpatient visits recorded with latest visit on 2026-11-12.',
+              sources: [
+                { resourceType: 'System', resourceId: 'RECORD COUNTS' },
+                { resourceType: 'Encounter', resourceId: 'opd1-enc-4', date: '2026-11-12' },
+              ],
+              verified: true,
+              origin: 'ai',
+            },
+            {
+              text: 'Uncited clinical note.',
+              sources: [],
+              verified: false,
+              origin: 'ai',
+            },
+          ],
+          sources: [
+            { resourceType: 'AllergyIntolerance', resourceId: 'opd1-alg-1', date: '2025-01-15' },
+            { resourceType: 'Encounter', resourceId: 'opd1-enc-4', date: '2026-11-12' },
+          ],
+          generatedBy: 'Ollama (llama3.1:8b)',
+          grounded: true,
+          disclaimer: 'AI-generated summary. Verify against the source records.',
+          generatedAt: '2026-11-12T10:00:00Z',
+          cached: false,
+        },
+      },
+    });
+
+    render(<AiSummaryPanel patientId={mockPatientId} />);
+
+    const recordsBlock = await screen.findByTestId('records-facts-section');
+    const aiBlock = await screen.findByTestId('ai-overview-section');
+
+    // "From the records" must appear BEFORE "AI overview"
+    expect(recordsBlock.compareDocumentPosition(aiBlock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // "From the records" shows code-generated facts and chips, with NO AI label or disclaimer
+    expect(within(recordsBlock).getByText('From the records')).toBeInTheDocument();
+    expect(within(recordsBlock).getByText(/Allergy to Penicillin/i)).toBeInTheDocument();
+    expect(within(recordsBlock).getByText(/Active medications \(2\): Metformin 500 mg 1-0-1 after food; Telmisartan 40 mg OD/)).toBeInTheDocument();
+    expect(within(recordsBlock).getByText('AllergyIntolerance/opd1-alg-1 (2025-01-15)')).toBeInTheDocument();
+    expect(within(recordsBlock).queryByText(/\bAI\b/i)).not.toBeInTheDocument();
+
+    // "AI overview" contains disclaimer, AI statements, citation chips, Unverified badge, and feedback buttons
+    expect(within(aiBlock).getByText('AI overview')).toBeInTheDocument();
+    expect(within(aiBlock).getByText(/AI-generated summary\. Verify against the source records\./i)).toBeInTheDocument();
+    expect(within(aiBlock).getByText('Four outpatient visits recorded with latest visit on 2026-11-12.')).toBeInTheDocument();
+    expect(within(aiBlock).getByText('System count')).toBeInTheDocument();
+    expect(within(aiBlock).getByText('Unverified')).toBeInTheDocument();
+    expect(within(aiBlock).getByText(/Clinician verification \(AI overview\):/i)).toBeInTheDocument();
+    expect(within(aiBlock).getByRole('button', { name: /Mark Accurate/i })).toBeInTheDocument();
+    expect(within(aiBlock).getByRole('button', { name: /Mark Inaccurate/i })).toBeInTheDocument();
   });
 
   it('displays error message when generation fails or service returns 503', async () => {

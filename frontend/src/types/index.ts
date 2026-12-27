@@ -130,6 +130,7 @@ export interface AiSummaryStatement {
   text: string;
   sources: AiSourceReference[];
   verified?: boolean;
+  origin?: 'records' | 'ai';
 }
 
 export interface AiSummaryResponse {

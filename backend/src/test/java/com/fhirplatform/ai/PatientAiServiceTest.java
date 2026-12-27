@@ -3,6 +3,11 @@ package com.fhirplatform.ai;
 import com.fhirplatform.ai.PatientContext.SourceReference;
 import com.fhirplatform.ai.dto.AiSummaryRequest;
 import com.fhirplatform.ai.dto.AiSummaryResponse;
+import com.fhirplatform.ai.dto.SummaryStatement;
+import com.fhirplatform.condition.Condition;
+import com.fhirplatform.encounter.Encounter;
+import com.fhirplatform.medication.Medication;
+import com.fhirplatform.observation.Observation;
 import com.fhirplatform.patient.Patient;
 import com.fhirplatform.patient.PatientRepository;
 import com.fhirplatform.security.PatientAuthorizationService;
@@ -13,6 +18,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -122,5 +128,80 @@ class PatientAiServiceTest {
         assertThat(response.getStatements()).hasSize(1);
         assertThat(response.getStatements().get(0).text()).isEqualTo("Blood pressure was 120 mmHg.");
         assertThat(response.getStatements().get(0).sources()).containsExactly(obsRef);
+        assertThat(response.getStatements().get(0).origin()).isEqualTo(SummaryStatement.ORIGIN_AI);
+    }
+
+    @Test
+    void combinesCodeGeneratedRecordsFactsFirstWithMaxFourAiStatementsAndNoPipes() {
+        PatientAiService realContextService = new PatientAiService(
+                patientRepository,
+                clinicalService,
+                authorizationService,
+                new PatientContextBuilder(),
+                new AiSummaryStatementParser(),
+                llmProvider,
+                auditLogRepository,
+                feedbackRepository,
+                "llama3.1:8b"
+        );
+
+        Instant ts = Instant.parse("2026-11-12T09:00:00Z");
+        doNothing().when(authorizationService).checkAccess("doctor@clinic.test", patientId);
+        when(patientRepository.findById(patientId)).thenReturn(Optional.of(mockPatient));
+        when(llmProvider.isAvailable()).thenReturn(true);
+
+        when(clinicalService.getAllergies(patientId)).thenReturn(List.of());
+        when(clinicalService.getConditions(patientId)).thenReturn(List.of(
+                new Condition("c-1", mockPatient, "44054006", "Type 2 diabetes mellitus", "active", "confirmed", ts, ts)
+        ));
+        when(clinicalService.getMedications(patientId)).thenReturn(List.of(
+                new Medication("m-1", mockPatient, "active", "order", "1", "Drug A 5 mg", "OD", ts),
+                new Medication("m-2", mockPatient, "active", "order", "2", "Drug B 10 mg", "1-0-1 after food", ts),
+                new Medication("m-3", mockPatient, "active", "order", "3", "Drug C 20 mg", "0-0-1 at night", ts),
+                new Medication("m-4", mockPatient, "active", "order", "4", "Drug D 50 mg", "SOS", ts),
+                new Medication("m-5", mockPatient, "active", "order", "5", "Drug E 100 mg", "1-0-0", ts),
+                new Medication("m-6", mockPatient, "active", "order", "6", "Drug F 500 mg", "BD", ts)
+        ));
+        when(clinicalService.getEncounters(patientId)).thenReturn(List.of(
+                new Encounter("e-1", mockPatient, "finished", "AMB", ts, ts)
+        ));
+        when(clinicalService.getObservations(patientId)).thenReturn(List.of(
+                new Observation("o-1", mockPatient, null, "final", "laboratory", "2160-0", "Serum Creatinine", "1.82", "mg/dL", ts)
+        ));
+
+        String rawLlm = """
+                - One outpatient visit recorded | latest visit on 2026-11-12 [RECORD COUNTS] [Encounter/e-1 | 2026-11-12].
+                - Serum Creatinine 1.82 mg/dL on 2026-11-12 [Observation/o-1 | 2026-11-12].
+                - Uncited extra impression from model.
+                - Fourth statement [Observation/o-1 | 2026-11-12].
+                - Fifth statement should be truncated [Observation/o-1 | 2026-11-12].
+                - Sixth statement should be truncated [Observation/o-1 | 2026-11-12].
+                """;
+        when(llmProvider.generate(anyString())).thenReturn(new LlmGenerationResult(rawLlm, 900, 120, 1500L, 8192));
+
+        AiSummaryResponse response = realContextService.generatePatientSummary(
+                patientId, "doctor@clinic.test", new AiSummaryRequest());
+
+        List<SummaryStatement> recordStmts = response.getStatements().stream()
+                .filter(s -> SummaryStatement.ORIGIN_RECORDS.equals(s.origin()))
+                .toList();
+        List<SummaryStatement> aiStmts = response.getStatements().stream()
+                .filter(s -> SummaryStatement.ORIGIN_AI.equals(s.origin()))
+                .toList();
+
+        assertThat(recordStmts).hasSize(3);
+        assertThat(recordStmts.get(0).text()).isEqualTo("No allergy information recorded");
+        assertThat(recordStmts.get(0).verified()).isTrue();
+        assertThat(recordStmts.get(2).text()).startsWith("Active medications (6): ");
+        assertThat(recordStmts.get(2).text()).contains("Drug A 5 mg OD", "Drug B 10 mg 1-0-1 after food", "Drug F 500 mg BD");
+        assertThat(recordStmts.get(2).sources()).hasSize(6);
+
+        assertThat(aiStmts).hasSize(4);
+        assertThat(aiStmts.get(0).verified()).isTrue();
+        assertThat(aiStmts.get(2).verified()).isFalse(); // uncited statement remains unverified
+
+        // Records statements always precede AI statements and no statement contains "|"
+        assertThat(response.getStatements().subList(0, 3)).isEqualTo(recordStmts);
+        assertThat(response.getStatements()).allSatisfy(s -> assertThat(s.text()).doesNotContain("|"));
     }
 }

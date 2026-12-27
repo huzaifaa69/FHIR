@@ -104,30 +104,58 @@ Polls background generation status or fetches a ready cached summary for the pat
 - **Errors**: `403 Forbidden`, `404 Not Found`
 
 ### `POST /api/patients/{id}/ai/summary`
-Synchronous grounded summary generation endpoint (preserved for direct API calls and tests).
+Synchronous grounded summary generation endpoint (preserved for direct API calls and tests). Each statement in `statements[]` carries `"origin": "records"` (code-generated directly from synced clinical records, always `verified: true`) or `"origin": "ai"` (at most 4 model-generated overview statements with citation validation and `Unverified` detection).
 - **Request (optional)**: `{ "question": "Summarize recent observations" }`
 - **Response (`200 OK`)**:
   ```json
   {
     "auditLogId": "uuid",
     "patientId": "uuid",
-    "summary": "- Blood pressure was 120 mmHg [Observation/mock-obs-1 | 2024-05-01].",
+    "summary": "- Four outpatient visits recorded, latest visit on 2026-11-12 [RECORD COUNTS] [Encounter/opd5-enc-4 | 2026-11-12].",
     "statements": [
       {
-        "text": "Blood pressure was 120 mmHg.",
+        "text": "Allergy to Ibuprofen (NSAIDs) (high criticality) — Acute kidney injury flare and gastritis.",
         "sources": [
-          { "resourceType": "Observation", "resourceId": "mock-obs-1", "date": "2024-05-01" }
-        ]
+          { "resourceType": "AllergyIntolerance", "resourceId": "opd5-alg-1", "date": "2025-05-12" }
+        ],
+        "verified": true,
+        "origin": "records"
+      },
+      {
+        "text": "Active conditions (1): Chronic kidney disease stage 3 (onset 2025).",
+        "sources": [
+          { "resourceType": "Condition", "resourceId": "opd5-cond-1", "date": "2025-05-12" }
+        ],
+        "verified": true,
+        "origin": "records"
+      },
+      {
+        "text": "Active medications (1): Linagliptin 5 mg Oral Tablet OD",
+        "sources": [
+          { "resourceType": "MedicationRequest", "resourceId": "opd5-med-1", "date": "2026-11-12" }
+        ],
+        "verified": true,
+        "origin": "records"
+      },
+      {
+        "text": "Creatinine 1.82 mg/dL on 2026-11-12 (earlier: 1.65 on 2026-05-16, 1.52 on 2025-11-08).",
+        "sources": [
+          { "resourceType": "Observation", "resourceId": "opd5-obs-cr-4", "date": "2026-11-12" },
+          { "resourceType": "Observation", "resourceId": "opd5-obs-cr-3", "date": "2026-05-16" },
+          { "resourceType": "Observation", "resourceId": "opd5-obs-cr-2", "date": "2025-11-08" }
+        ],
+        "verified": true,
+        "origin": "ai"
       }
     ],
     "sources": [
-      { "resourceType": "Patient", "resourceId": "mock-patient-1", "date": "1970-01-01" },
-      { "resourceType": "Observation", "resourceId": "mock-obs-1", "date": "2024-05-01" }
+      { "resourceType": "Patient", "resourceId": "opd-patient-5", "date": "1961-11-03" },
+      { "resourceType": "Observation", "resourceId": "opd5-obs-cr-4", "date": "2026-11-12" }
     ],
     "generatedBy": "Ollama (llama3.1:8b)",
     "grounded": true,
     "disclaimer": "AI-generated summary. Verify against the source records.",
-    "generatedAt": "2026-12-23T07:00:00Z"
+    "generatedAt": "2026-12-27T09:30:00Z"
   }
   ```
 - **Errors**: `403 Forbidden`, `404 Not Found`, `503 Service Unavailable` (Ollama unreachable or error)

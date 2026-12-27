@@ -21,6 +21,7 @@ public class AiSummaryStatementParser {
 
     public static final String NOT_IN_RECORD = "Not in the record";
     public static final String NO_ALLERGY_INFO_RECORDED = "No allergy information recorded";
+    public static final int DEFAULT_MAX_AI_STATEMENTS = 4;
     public static final String RECORD_COUNTS_TYPE = "System";
     public static final String RECORD_COUNTS_ID = "RECORD COUNTS";
     public static final SourceReference RECORD_COUNTS_SOURCE =
@@ -57,8 +58,12 @@ public class AiSummaryStatementParser {
     );
 
     public List<SummaryStatement> parse(String rawResponse, List<SourceReference> authoritativeSources) {
+        return parse(rawResponse, authoritativeSources, 0);
+    }
+
+    public List<SummaryStatement> parse(String rawResponse, List<SourceReference> authoritativeSources, int maxStatements) {
         if (rawResponse == null || rawResponse.isBlank()) {
-            return List.of(new SummaryStatement(NOT_IN_RECORD, List.of(), true));
+            return List.of(SummaryStatement.fromAi(NOT_IN_RECORD, List.of(), true));
         }
 
         Map<String, SourceReference> lookup = buildAuthoritativeLookup(authoritativeSources);
@@ -68,6 +73,9 @@ public class AiSummaryStatementParser {
 
         String[] lines = rawResponse.split("\\R+");
         for (String rawLine : lines) {
+            if (maxStatements > 0 && statements.size() >= maxStatements) {
+                break;
+            }
             String trimmedRaw = rawLine.trim();
             if (trimmedRaw.isBlank()) {
                 continue;
@@ -125,34 +133,34 @@ public class AiSummaryStatementParser {
 
             // 2. Lines WITH validated citations are kept as-is (MISSING_INFO_PATTERN is NOT applied)
             if (!matchedSources.isEmpty()) {
-                statements.add(new SummaryStatement(statementText, List.copyOf(matchedSources), true));
+                statements.add(SummaryStatement.fromAi(statementText, matchedSources, true));
                 continue;
             }
 
             // 3. Lines WITHOUT validated citations: allow mandated no-allergy fallback only when no allergy records exist
             String normalizedNoPunct = statementText.replaceAll("[.!?]+$", "").trim();
             if (!hasAllergySources && NO_ALLERGY_INFO_RECORDED.equalsIgnoreCase(normalizedNoPunct)) {
-                statements.add(new SummaryStatement(NO_ALLERGY_INFO_RECORDED, List.of(), true));
+                statements.add(SummaryStatement.fromAi(NO_ALLERGY_INFO_RECORDED, List.of(), true));
                 continue;
             }
 
             // 4. Lines WITHOUT validated citations: check missing-info pattern next
             if (MISSING_INFO_PATTERN.matcher(statementText).find()) {
-                statements.add(new SummaryStatement(NOT_IN_RECORD, List.of(), true));
+                statements.add(SummaryStatement.fromAi(NOT_IN_RECORD, List.of(), true));
             } else {
                 // Uncited factual claim -> mark as unverified
-                statements.add(new SummaryStatement(statementText, List.of(), false));
+                statements.add(SummaryStatement.fromAi(statementText, List.of(), false));
             }
         }
 
         if (statements.isEmpty()) {
-            return List.of(new SummaryStatement(NOT_IN_RECORD, List.of(), true));
+            return List.of(SummaryStatement.fromAi(NOT_IN_RECORD, List.of(), true));
         }
         return List.copyOf(statements);
     }
 
     private String cleanStatementText(String text, boolean stripTrailingColon) {
-        String result = text.trim();
+        String result = text.replaceAll("\\s*\\|\\s*", ", ").trim();
         String previous;
         do {
             previous = result;

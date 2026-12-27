@@ -296,9 +296,17 @@ public class AiSummaryAsyncService {
                 throw new LlmProviderException("AI provider returned an empty response.");
             }
 
-            List<SummaryStatement> statements = statementParser.parse(llmResponse, snapshot.context().sourceReferences());
-            String summaryText = (statements.size() == 1
-                    && AiSummaryStatementParser.NOT_IN_RECORD.equals(statements.get(0).text()))
+            List<SummaryStatement> recordStatements = snapshot.context().recordFacts() != null
+                    ? snapshot.context().recordFacts()
+                    : List.of();
+            List<SummaryStatement> aiStatements = statementParser.parse(
+                    llmResponse, snapshot.context().sourceReferences(), AiSummaryStatementParser.DEFAULT_MAX_AI_STATEMENTS);
+            List<SummaryStatement> statements = new ArrayList<>(recordStatements.size() + aiStatements.size());
+            statements.addAll(recordStatements);
+            statements.addAll(aiStatements);
+
+            String summaryText = (aiStatements.size() == 1
+                    && AiSummaryStatementParser.NOT_IN_RECORD.equals(aiStatements.get(0).text()))
                     ? AiSummaryStatementParser.NOT_IN_RECORD
                     : llmResponse.trim();
 
@@ -307,7 +315,7 @@ public class AiSummaryAsyncService {
                     null,
                     patientId,
                     summaryText,
-                    statements,
+                    List.copyOf(statements),
                     snapshot.context().sourceReferences(),
                     "Ollama (" + model + ")",
                     true,
@@ -392,7 +400,7 @@ public class AiSummaryAsyncService {
 
             PatientContext context = contextBuilder.buildContext(
                     patient, observations, encounters, medications, conditions, allergies, userQuestion);
-            String hash = computeRecordsHash(context.promptText());
+            String hash = computeRecordsHash(context);
             return new ContextSnapshot(patient, context, hash);
         });
     }
@@ -448,10 +456,36 @@ public class AiSummaryAsyncService {
         return copy;
     }
 
+    String computeRecordsHash(PatientContext context) {
+        StringBuilder payload = new StringBuilder();
+        payload.append(model).append("\n");
+        if (context != null) {
+            if (context.promptText() != null) {
+                payload.append(context.promptText());
+            }
+            payload.append("\n---RECORD-FACTS---\n");
+            if (context.recordFacts() != null) {
+                for (SummaryStatement fact : context.recordFacts()) {
+                    payload.append(fact.origin()).append("|").append(fact.text()).append("|");
+                    for (PatientContext.SourceReference src : fact.sources()) {
+                        payload.append(src.resourceType()).append("/").append(src.resourceId())
+                                .append(":").append(src.date() != null ? src.date() : "").append(",");
+                    }
+                    payload.append("\n");
+                }
+            }
+        }
+        return sha256Hex(payload.toString());
+    }
+
     String computeRecordsHash(String promptText) {
+        return sha256Hex(model + "\n" + (promptText != null ? promptText : ""));
+    }
+
+    private String sha256Hex(String input) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] digest = md.digest((model + "\n" + (promptText != null ? promptText : "")).getBytes(StandardCharsets.UTF_8));
+            byte[] digest = md.digest(input.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest);
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 unavailable", e);

@@ -1,5 +1,6 @@
 package com.fhirplatform.ai;
 
+import com.fhirplatform.ai.dto.SummaryStatement;
 import com.fhirplatform.allergy.Allergy;
 import com.fhirplatform.condition.Condition;
 import com.fhirplatform.encounter.Encounter;
@@ -173,8 +174,9 @@ class PatientContextBuilderTest {
         assertThat(prompt).contains("Do NOT count records by yourself");
         assertThat(prompt).contains("--- RECORD COUNTS ---");
         assertThat(prompt).contains("Encounters shown: 20 of 23 total (most recent only).");
+        assertThat(prompt).contains("Latest visit date: 2026-01-23.");
         assertThat(prompt).contains("Observations shown: 20 of 25 total (most recent only).");
-        assertThat(prompt).contains("Medications shown: 2 of 2 total.");
+        assertThat(prompt).contains("Active medications shown: 2 of 2 total.");
     }
 
     @Test
@@ -190,42 +192,20 @@ class PatientContextBuilderTest {
 
         String prompt = builder.buildContext(patient, List.of(survey), List.of(), List.of(), null).promptText();
 
-        // Rule (d): survey verbatim rule + each question/answer on its own line
+        // Survey verbatim rule + each question/answer on its own line
         assertThat(prompt).contains("For survey answers, copy the answer exactly as written (for example 'No' stays 'No'). Never rephrase an answer into the opposite meaning.");
         assertThat(prompt).contains("  * Within the last year, have you been afraid of your partner or ex-partner: No\n");
         assertThat(prompt).contains("  * Do you feel physically and emotionally safe where you currently live [PRAPARE]: Yes\n");
         assertThat(prompt).contains("  * Are you a refugee: No\n");
 
-        // Rule (e): no clinical value interpretation or unstated medication indication
-        assertThat(prompt).contains("State values and units exactly as recorded. Never describe a value as normal, abnormal, high, low or elevated. Never say why a medication was prescribed unless the record states a reason.");
-
-        // Short summary cap, ordering, survey quoting format, and yes/no exactness
-        assertThat(prompt).contains("SHORT summary of at most 12 statements in total");
-        assertThat(prompt).contains("Do NOT list every record.");
-        assertThat(prompt).contains("Active medications (one statement)");
-        assertThat(prompt).contains("Recent visits and counts (one or two statements)");
-        assertThat(prompt).contains("Key recent measurements (up to five statements)");
-        assertThat(prompt).contains("Social/screening survey results (at most three statements; never one statement per survey question; when quoting, use the exact form \"<question>: <answer>\")");
+        // Short overview instructions: max 4 statements, no pipes, no Field: value lists, no interpretation, no repeating records block
+        assertThat(prompt).contains("Write at most 4 statements in total in plain natural sentences");
+        assertThat(prompt).contains("Do NOT use \"|\" characters, \"Field: value\" lists");
+        assertThat(prompt).contains("Do NOT repeat allergies, conditions, or medications");
+        assertThat(prompt).contains("Creatinine 1.82 mg/dL on 2026-11-12 (earlier: 1.65 on 2026-05-16, 1.52 on 2025-11-08)");
+        assertThat(prompt).contains("Never describe a value as normal, abnormal, high, low, elevated, improved, or worsened.");
         assertThat(prompt).contains("Copy yes/no answers exactly. If the record says 'No' do not write that the event happened.");
         assertThat(prompt).contains("[RECORD COUNTS]");
-
-        // Verify exact section order in the prompt
-        int allergyIdx = prompt.indexOf("Allergies FIRST");
-        int condIdx = prompt.indexOf("Active conditions");
-        int medIdx = prompt.indexOf("Active medications");
-        int visitIdx = prompt.indexOf("Recent visits and counts");
-        int measIdx = prompt.indexOf("Key recent measurements");
-        int surveyIdx = prompt.indexOf("Social/screening survey results");
-        assertThat(allergyIdx).isGreaterThan(-1);
-        assertThat(condIdx).isGreaterThan(allergyIdx);
-        assertThat(medIdx).isGreaterThan(condIdx);
-        assertThat(visitIdx).isGreaterThan(medIdx);
-        assertThat(measIdx).isGreaterThan(visitIdx);
-        assertThat(surveyIdx).isGreaterThan(measIdx);
-
-        assertThat(prompt).contains("No allergy information recorded");
-        assertThat(prompt).contains("Never claim \"no allergies\"");
-        assertThat(prompt).contains("Copy medication dosage text verbatim as stored");
     }
 
     @Test
@@ -278,9 +258,127 @@ class PatientContextBuilderTest {
     @Test
     void indicatesNoAllergyInformationRecordedWhenAllergyListEmpty() {
         Patient patient = new Patient("p-5", "Meera", "Nair", LocalDate.of(1985, 2, 14), "female");
-        String prompt = builder.buildContext(patient, List.of(), List.of(), List.of(), List.of(), List.of(), null).promptText();
+        PatientContext context = builder.buildContext(patient, List.of(), List.of(), List.of(), List.of(), List.of(), null);
+        String prompt = context.promptText();
 
         assertThat(prompt).contains("Allergies shown: 0 of 0 total.");
         assertThat(prompt).contains("--- ALLERGIES ---\nNo allergy information recorded.");
+
+        List<SummaryStatement> facts = context.recordFacts();
+        assertThat(facts).hasSize(3);
+        assertThat(facts).allSatisfy(s -> {
+            assertThat(s.origin()).isEqualTo(SummaryStatement.ORIGIN_RECORDS);
+            assertThat(s.verified()).isTrue();
+            assertThat(s.text()).doesNotContain("|");
+        });
+        assertThat(facts.get(0).text()).isEqualTo("No allergy information recorded");
+        assertThat(facts.get(0).sources()).isEmpty();
+        assertThat(facts.get(1).text()).isEqualTo("No active conditions recorded");
+        assertThat(facts.get(2).text()).isEqualTo("No active medications recorded");
+    }
+
+    @Test
+    void buildsCompleteCodeGeneratedFactsForSixActiveMedicationsAllergiesAndConditionsWithoutPipes() {
+        Patient patient = new Patient("opd-patient-5", "Venkateshwarlu", "Bollam", LocalDate.of(1961, 11, 3), "male");
+        Instant ts = Instant.parse("2026-11-12T09:15:00Z");
+
+        List<Allergy> allergies = List.of(
+                new Allergy("opd5-alg-1", patient, "5640", "Ibuprofen (NSAIDs)", "active", "high",
+                        "Acute kidney injury flare and gastritis", Instant.parse("2025-05-12T09:25:00Z")),
+                new Allergy("opd5-alg-inactive", patient, "9999", "Latex", "inactive", "low",
+                        "Itching", Instant.parse("2024-01-01T09:00:00Z"))
+        );
+        List<Condition> conditions = List.of(
+                new Condition("opd5-cond-1", patient, "433144002", "Chronic kidney disease stage 3",
+                        "active", "confirmed", Instant.parse("2025-05-12T09:00:00Z"), Instant.parse("2025-05-12T09:20:00Z")),
+                new Condition("opd5-cond-2", patient, "44054006", "Type 2 diabetes mellitus",
+                        "active", "confirmed", null, Instant.parse("2025-05-12T09:20:00Z")),
+                new Condition("opd5-cond-resolved", patient, "12345", "Acute bronchitis",
+                        "resolved", "confirmed", Instant.parse("2024-01-01T00:00:00Z"), Instant.parse("2024-01-01T00:00:00Z"))
+        );
+        List<Medication> medications = List.of(
+                new Medication("opd5-med-1", patient, "active", "order", "1", "Linagliptin 5 mg Oral Tablet", "OD", ts),
+                new Medication("opd5-med-2", patient, "active", "order", "2", "Glimepiride 1 mg Oral Tablet", "1-0-0 before breakfast", ts),
+                new Medication("opd5-med-3", patient, "active", "order", "3", "Telmisartan 40 mg Oral Tablet", "OD", ts),
+                new Medication("opd5-med-4", patient, "active", "order", "4", "Amlodipine 5 mg Oral Tablet", "0-0-1", ts),
+                new Medication("opd5-med-5", patient, "active", "order", "5", "Atorvastatin 10 mg Oral Tablet", "0-0-1 at night", ts),
+                new Medication("opd5-med-6", patient, "active", "order", "6", "Sodium Bicarbonate 500 mg Oral Tablet", "1-0-1 after food", ts),
+                new Medication("opd5-med-stopped", patient, "stopped", "order", "7", "Metformin 500 mg", "1-0-1", ts)
+        );
+
+        PatientContext context = builder.buildContext(patient, List.of(), List.of(), medications, conditions, allergies, null);
+        List<SummaryStatement> facts = context.recordFacts();
+
+        assertThat(facts).hasSize(3);
+        assertThat(facts).allSatisfy(s -> {
+            assertThat(s.origin()).isEqualTo(SummaryStatement.ORIGIN_RECORDS);
+            assertThat(s.verified()).isTrue();
+            assertThat(s.text()).doesNotContain("|");
+            assertThat(s.text()).doesNotContain("ClinicalStatus:");
+            assertThat(s.text()).doesNotContain("Criticality:");
+        });
+
+        // Allergies
+        SummaryStatement allergyFact = facts.get(0);
+        assertThat(allergyFact.text()).contains("Ibuprofen (NSAIDs)", "high criticality", "Acute kidney injury flare and gastritis");
+        assertThat(allergyFact.text()).doesNotContain("Latex");
+        assertThat(allergyFact.sources()).extracting(PatientContext.SourceReference::resourceId)
+                .containsExactly("opd5-alg-1");
+
+        // Active conditions
+        SummaryStatement conditionFact = facts.get(1);
+        assertThat(conditionFact.text()).contains("Chronic kidney disease stage 3 (onset 2025)");
+        assertThat(conditionFact.text()).contains("Type 2 diabetes mellitus");
+        assertThat(conditionFact.text()).doesNotContain("Acute bronchitis");
+        assertThat(conditionFact.sources()).extracting(PatientContext.SourceReference::resourceId)
+                .containsExactly("opd5-cond-1", "opd5-cond-2");
+
+        // All 6 active medications in one statement with verbatim dosageInstruction
+        SummaryStatement medFact = facts.get(2);
+        assertThat(medFact.text()).startsWith("Active medications (6): ");
+        assertThat(medFact.text()).contains("Linagliptin 5 mg Oral Tablet OD");
+        assertThat(medFact.text()).contains("Glimepiride 1 mg Oral Tablet 1-0-0 before breakfast");
+        assertThat(medFact.text()).contains("Telmisartan 40 mg Oral Tablet OD");
+        assertThat(medFact.text()).contains("Amlodipine 5 mg Oral Tablet 0-0-1");
+        assertThat(medFact.text()).contains("Atorvastatin 10 mg Oral Tablet 0-0-1 at night");
+        assertThat(medFact.text()).contains("Sodium Bicarbonate 500 mg Oral Tablet 1-0-1 after food");
+        assertThat(medFact.text()).doesNotContain("Metformin");
+        assertThat(medFact.sources()).hasSize(6);
+        assertThat(medFact.sources()).extracting(PatientContext.SourceReference::resourceId)
+                .containsExactly("opd5-med-1", "opd5-med-2", "opd5-med-3", "opd5-med-4", "opd5-med-5", "opd5-med-6");
+    }
+
+    @Test
+    void groupsRepeatedNumericTestsWithLatestAndUpToTwoEarlierValues() {
+        Patient patient = new Patient("opd-patient-5", "Venkateshwarlu", "Bollam", LocalDate.of(1961, 11, 3), "male");
+
+        List<Observation> observations = List.of(
+                new Observation("cr-1", patient, null, "final", "laboratory", "2160-0", "Serum Creatinine", "1.40", "mg/dL", Instant.parse("2025-05-12T09:05:00Z")),
+                new Observation("cr-2", patient, null, "final", "laboratory", "2160-0", "Serum Creatinine", "1.52", "mg/dL", Instant.parse("2025-11-08T09:35:00Z")),
+                new Observation("cr-3", patient, null, "final", "laboratory", "2160-0", "Serum Creatinine", "1.65", "mg/dL", Instant.parse("2026-05-16T09:20:00Z")),
+                new Observation("cr-4", patient, null, "final", "laboratory", "2160-0", "Serum Creatinine", "1.82", "mg/dL", Instant.parse("2026-11-12T09:05:00Z")),
+                new Observation("bp-1", patient, null, "final", "vital-signs", "85354-9", "Blood pressure", "146/90", "mmHg", Instant.parse("2026-05-16T09:20:00Z")),
+                new Observation("bp-2", patient, null, "final", "vital-signs", "85354-9", "Blood pressure", "138/84", "mmHg", Instant.parse("2026-11-12T09:05:00Z")),
+                new Observation("wt-1", patient, null, "final", "vital-signs", "29463-7", "Body Weight", "71.0", "kg", Instant.parse("2026-11-12T09:05:00Z")),
+                new Observation("surv-1", patient, null, "final", "survey", "93025-5", "PRAPARE", "Stress: Low", null, Instant.parse("2026-11-12T09:05:00Z"))
+        );
+
+        String prompt = builder.buildContext(patient, observations, List.of(), List.of(), null).promptText();
+
+        int trendStart = prompt.indexOf("--- REPEATED NUMERIC TESTS (Latest and up to 2 earlier) ---");
+        int obsStart = prompt.indexOf("--- OBSERVATIONS (Vitals & Labs) ---");
+        assertThat(trendStart).isGreaterThan(-1);
+        assertThat(obsStart).isGreaterThan(trendStart);
+
+        String trendBlock = prompt.substring(trendStart, obsStart);
+        assertThat(trendBlock).contains(
+                "- Serum Creatinine: 1.82 mg/dL on 2026-11-12 [Observation/cr-4 | 2026-11-12] (earlier: 1.65 on 2026-05-16 [Observation/cr-3 | 2026-05-16], 1.52 on 2025-11-08 [Observation/cr-2 | 2025-11-08])");
+        // 4th oldest reading (1.40) must NOT appear in the repeated numeric trend block (max 2 earlier)
+        assertThat(trendBlock).doesNotContain("1.40");
+        assertThat(trendBlock).contains(
+                "- Blood pressure: 138/84 mmHg on 2026-11-12 [Observation/bp-2 | 2026-11-12] (earlier: 146/90 on 2026-05-16 [Observation/bp-1 | 2026-05-16])");
+        // Single measurements and surveys must not appear in repeated numeric tests
+        assertThat(trendBlock).doesNotContain("Body Weight");
+        assertThat(trendBlock).doesNotContain("PRAPARE");
     }
 }

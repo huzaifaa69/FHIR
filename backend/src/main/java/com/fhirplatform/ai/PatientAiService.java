@@ -19,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -109,9 +110,15 @@ public class PatientAiService {
         LlmGenerationResult generation = llmProvider.generate(context.promptText());
         String llmResponse = generation != null ? generation.text() : llmProvider.generateText(context.promptText());
 
-        // 7. Parse statements and bind ONLY to backend-authoritative source references
-        List<SummaryStatement> statements = statementParser.parse(llmResponse, context.sourceReferences());
-        String summaryText = (statements.size() == 1 && AiSummaryStatementParser.NOT_IN_RECORD.equals(statements.get(0).text()))
+        // 7. Combine deterministic code-generated facts ("records") with parsed AI overview ("ai", max 4 statements)
+        List<SummaryStatement> recordStatements = context.recordFacts() != null ? context.recordFacts() : List.of();
+        List<SummaryStatement> aiStatements = statementParser.parse(
+                llmResponse, context.sourceReferences(), AiSummaryStatementParser.DEFAULT_MAX_AI_STATEMENTS);
+        List<SummaryStatement> statements = new ArrayList<>(recordStatements.size() + aiStatements.size());
+        statements.addAll(recordStatements);
+        statements.addAll(aiStatements);
+
+        String summaryText = (aiStatements.size() == 1 && AiSummaryStatementParser.NOT_IN_RECORD.equals(aiStatements.get(0).text()))
                 ? AiSummaryStatementParser.NOT_IN_RECORD
                 : (llmResponse != null ? llmResponse.trim() : AiSummaryStatementParser.NOT_IN_RECORD);
 
@@ -119,7 +126,7 @@ public class PatientAiService {
                 null,
                 patientId,
                 summaryText,
-                statements,
+                List.copyOf(statements),
                 context.sourceReferences(),
                 "Ollama (" + model + ")",
                 true,

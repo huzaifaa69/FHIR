@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Box, Button, TextField, Typography, CircularProgress, Alert, Paper, Chip, Divider, Tooltip
 } from '@mui/material';
-import { Bot, FileText, ThumbsUp, ThumbsDown, AlertTriangle, RefreshCw, Clock } from 'lucide-react';
+import { Bot, ClipboardList, FileText, ThumbsUp, ThumbsDown, AlertTriangle, RefreshCw, Clock } from 'lucide-react';
 import api from '../../api/axios';
 import type {
   AiSummaryResponse,
@@ -231,7 +231,9 @@ const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
   };
 
   const busy = starting || pending;
-  const hasStatements = Boolean(summaryData?.statements && summaryData.statements.length > 0);
+  const allStatements = summaryData?.statements ?? [];
+  const recordStatements = allStatements.filter((stmt) => stmt.origin === 'records');
+  const aiStatements = allStatements.filter((stmt) => stmt.origin !== 'records');
 
   return (
     <Box sx={{ mt: 2 }}>
@@ -240,13 +242,15 @@ const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
         AI Patient Summary
       </Typography>
 
-      <Alert
-        severity="warning"
-        icon={<AlertTriangle size={18} />}
-        sx={{ mb: 2.5 }}
-      >
-        <strong>{summaryData?.disclaimer || DEFAULT_DISCLAIMER}</strong> Summarizes existing records only — does not diagnose or suggest treatment.
-      </Alert>
+      {!summaryData && (
+        <Alert
+          severity="warning"
+          icon={<AlertTriangle size={18} />}
+          sx={{ mb: 2.5 }}
+        >
+          <strong>{DEFAULT_DISCLAIMER}</strong> Summarizes existing records only — does not diagnose or suggest treatment.
+        </Alert>
+      )}
 
       <Box sx={{ display: 'flex', gap: 1.5, mb: 3, flexWrap: 'wrap' }}>
         <TextField
@@ -319,159 +323,232 @@ const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
       )}
 
       {summaryData && (
-        <Paper elevation={0} sx={{ p: 3, border: '1px solid', borderColor: 'grey.300', borderRadius: 2, bgcolor: '#f8fafc' }}>
-          {hasStatements ? (
-            <Box component="ul" sx={{ pl: 2.5, mt: 0, mb: 3 }}>
-              {summaryData.statements!.map((stmt, idx) => {
-                const isNotInRecord = stmt.text === 'Not in the record';
-                const isUnverified = !isNotInRecord && stmt.verified === false;
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
+          {recordStatements.length > 0 && (
+            <Paper
+              elevation={0}
+              data-testid="records-facts-section"
+              sx={{
+                p: 3,
+                border: '1px solid',
+                borderColor: 'grey.300',
+                borderLeft: '4px solid',
+                borderLeftColor: 'primary.main',
+                borderRadius: 2,
+                bgcolor: 'background.paper',
+              }}
+            >
+              <Typography
+                variant="subtitle1"
+                sx={{ display: 'flex', alignItems: 'center', fontWeight: 600, mb: 0.5 }}
+              >
+                <ClipboardList size={18} style={{ marginRight: 8, color: '#005ea2' }} />
+                From the records
+              </Typography>
+              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 2 }}>
+                Direct clinical facts extracted from synced patient records.
+              </Typography>
 
-                return (
-                  <Box
-                    component="li"
-                    key={idx}
-                    sx={{
-                      mb: 1.5,
-                      ...(isUnverified
-                        ? {
-                            bgcolor: 'grey.100',
-                            borderLeft: '3px solid',
-                            borderColor: 'warning.main',
-                            borderRadius: 1,
-                            px: 1.5,
-                            py: 1,
-                          }
-                        : {}),
-                    }}
-                  >
-                    <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
-                      <Typography
-                        variant="body1"
-                        sx={{
-                          lineHeight: 1.6,
-                          fontStyle: isNotInRecord || isUnverified ? 'italic' : 'normal',
-                          color: isNotInRecord || isUnverified ? 'text.secondary' : 'text.primary',
-                        }}
-                      >
-                        {stmt.text}
-                      </Typography>
-                      {isUnverified && (
-                        <Tooltip title="No matching source record. Check manually.">
-                          <Chip
-                            label="Unverified"
-                            size="small"
-                            color="warning"
-                            variant="outlined"
-                            aria-label="Unverified: No matching source record. Check manually."
-                            sx={{ fontSize: '0.72rem', fontWeight: 600 }}
-                          />
-                        </Tooltip>
-                      )}
-                    </Box>
+              <Box component="ul" sx={{ pl: 2.5, my: 0 }}>
+                {recordStatements.map((stmt, idx) => (
+                  <Box component="li" key={`rec-${idx}`} sx={{ mb: 1.5, '&:last-child': { mb: 0 } }}>
+                    <Typography variant="body1" sx={{ lineHeight: 1.6, color: 'text.primary' }}>
+                      {stmt.text}
+                    </Typography>
                     {stmt.sources && stmt.sources.length > 0 && (
                       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 0.5 }}>
-                        {stmt.sources.map((src, sIdx) => {
-                          const isSystemCount = isSystemCountSource(src);
-                          return (
-                            <Chip
-                              key={sIdx}
-                              label={isSystemCount ? 'System count' : formatSourceLabel(src)}
-                              size="small"
-                              color={isSystemCount ? 'info' : 'primary'}
-                              variant="outlined"
-                              sx={
-                                isSystemCount
-                                  ? { bgcolor: 'white', fontSize: '0.72rem', fontWeight: 500 }
-                                  : { bgcolor: 'white', fontFamily: 'monospace', fontSize: '0.72rem' }
-                              }
-                            />
-                          );
-                        })}
+                        {stmt.sources.map((src, sIdx) => (
+                          <Chip
+                            key={sIdx}
+                            label={formatSourceLabel(src)}
+                            size="small"
+                            color="primary"
+                            variant="outlined"
+                            sx={{ bgcolor: 'white', fontFamily: 'monospace', fontSize: '0.72rem' }}
+                          />
+                        ))}
                       </Box>
                     )}
                   </Box>
-                );
-              })}
-            </Box>
-          ) : (
-            <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', mb: 3, lineHeight: 1.6 }}>
-              {summaryData.summary}
-            </Typography>
-          )}
-
-          {summaryData.sources && summaryData.sources.length > 0 && (
-            <Box sx={{ mt: 2, pt: 2, borderTop: '1px solid', borderColor: 'grey.200' }}>
-              <Typography variant="subtitle2" sx={{ mb: 1, display: 'flex', alignItems: 'center' }}>
-                <FileText size={14} style={{ marginRight: 4 }} />
-                Authoritative Sources Provided:
-              </Typography>
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                {summaryData.sources.map((source, idx) => (
-                  <Chip
-                    key={idx}
-                    label={formatSourceLabel(source)}
-                    size="small"
-                    variant="outlined"
-                    sx={{ bgcolor: 'white', fontFamily: 'monospace', fontSize: '0.75rem' }}
-                  />
                 ))}
               </Box>
-            </Box>
+            </Paper>
           )}
 
-          <Divider sx={{ my: 2 }} />
-
-          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1.5 }}>
-            <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
-              Clinician verification:
+          <Paper
+            elevation={0}
+            data-testid="ai-overview-section"
+            sx={{ p: 3, border: '1px solid', borderColor: 'grey.300', borderRadius: 2, bgcolor: '#f8fafc' }}
+          >
+            <Typography
+              variant="subtitle1"
+              sx={{ display: 'flex', alignItems: 'center', fontWeight: 600, mb: 1.5 }}
+            >
+              <Bot size={18} style={{ marginRight: 8, color: '#005ea2' }} />
+              AI overview
             </Typography>
-            <Box sx={{ display: 'flex', gap: 1 }}>
-              <Button
-                size="small"
-                variant={feedbackStatus === 'accurate' ? 'contained' : 'outlined'}
-                color="success"
-                startIcon={<ThumbsUp size={15} />}
-                onClick={() => handleFeedback(true)}
-                disabled={feedbackSubmitting || !summaryData.auditLogId}
-              >
-                Mark Accurate
-              </Button>
-              <Button
-                size="small"
-                variant={feedbackStatus === 'inaccurate' ? 'contained' : 'outlined'}
-                color="error"
-                startIcon={<ThumbsDown size={15} />}
-                onClick={() => handleFeedback(false)}
-                disabled={feedbackSubmitting || !summaryData.auditLogId}
-              >
-                Mark Inaccurate
-              </Button>
-            </Box>
-          </Box>
 
-          {feedbackStatus && (
-            <Alert severity={feedbackStatus === 'accurate' ? 'success' : 'info'} sx={{ mt: 1.5 }}>
-              Feedback saved: marked as {feedbackStatus}.
+            <Alert
+              severity="warning"
+              icon={<AlertTriangle size={18} />}
+              sx={{ mb: 2.5 }}
+            >
+              <strong>{summaryData.disclaimer || DEFAULT_DISCLAIMER}</strong> Summarizes existing records only — does not diagnose or suggest treatment.
             </Alert>
-          )}
-          {feedbackError && (
-            <Alert severity="error" sx={{ mt: 1.5 }}>
-              {feedbackError}
-            </Alert>
-          )}
 
-          <Box sx={{ mt: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, color: 'text.secondary', fontSize: '0.75rem' }}>
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-              <Typography variant="caption">Model: {summaryData.generatedBy}</Typography>
-              {summaryData.cached && (
-                <Chip label="From cache" size="small" color="default" variant="outlined" sx={{ height: 20, fontSize: '0.7rem' }} />
-              )}
+            {aiStatements.length > 0 ? (
+              <Box component="ul" sx={{ pl: 2.5, mt: 0, mb: 3 }}>
+                {aiStatements.map((stmt, idx) => {
+                  const isNotInRecord = stmt.text === 'Not in the record';
+                  const isUnverified = !isNotInRecord && stmt.verified === false;
+
+                  return (
+                    <Box
+                      component="li"
+                      key={`ai-${idx}`}
+                      sx={{
+                        mb: 1.5,
+                        ...(isUnverified
+                          ? {
+                              bgcolor: 'grey.100',
+                              borderLeft: '3px solid',
+                              borderColor: 'warning.main',
+                              borderRadius: 1,
+                              px: 1.5,
+                              py: 1,
+                            }
+                          : {}),
+                      }}
+                    >
+                      <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1 }}>
+                        <Typography
+                          variant="body1"
+                          sx={{
+                            lineHeight: 1.6,
+                            fontStyle: isNotInRecord || isUnverified ? 'italic' : 'normal',
+                            color: isNotInRecord || isUnverified ? 'text.secondary' : 'text.primary',
+                          }}
+                        >
+                          {stmt.text}
+                        </Typography>
+                        {isUnverified && (
+                          <Tooltip title="No matching source record. Check manually.">
+                            <Chip
+                              label="Unverified"
+                              size="small"
+                              color="warning"
+                              variant="outlined"
+                              aria-label="Unverified: No matching source record. Check manually."
+                              sx={{ fontSize: '0.72rem', fontWeight: 600 }}
+                            />
+                          </Tooltip>
+                        )}
+                      </Box>
+                      {stmt.sources && stmt.sources.length > 0 && (
+                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 0.5 }}>
+                          {stmt.sources.map((src, sIdx) => {
+                            const isSystemCount = isSystemCountSource(src);
+                            return (
+                              <Chip
+                                key={sIdx}
+                                label={isSystemCount ? 'System count' : formatSourceLabel(src)}
+                                size="small"
+                                color={isSystemCount ? 'info' : 'primary'}
+                                variant="outlined"
+                                sx={
+                                  isSystemCount
+                                    ? { bgcolor: 'white', fontSize: '0.72rem', fontWeight: 500 }
+                                    : { bgcolor: 'white', fontFamily: 'monospace', fontSize: '0.72rem' }
+                                }
+                              />
+                            );
+                          })}
+                        </Box>
+                      )}
+                    </Box>
+                  );
+                })}
+              </Box>
+            ) : (
+              <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', mb: 3, lineHeight: 1.6 }}>
+                {summaryData.summary}
+              </Typography>
+            )}
+
+            {summaryData.sources && summaryData.sources.length > 0 && (
+              <Box sx={{ mt: 2, pt: 2, borderTop: '1px solid', borderColor: 'grey.200' }}>
+                <Typography variant="subtitle2" sx={{ mb: 1, display: 'flex', alignItems: 'center' }}>
+                  <FileText size={14} style={{ marginRight: 4 }} />
+                  Authoritative Sources Provided:
+                </Typography>
+                <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+                  {summaryData.sources.map((source, idx) => (
+                    <Chip
+                      key={idx}
+                      label={formatSourceLabel(source)}
+                      size="small"
+                      variant="outlined"
+                      sx={{ bgcolor: 'white', fontFamily: 'monospace', fontSize: '0.75rem' }}
+                    />
+                  ))}
+                </Box>
+              </Box>
+            )}
+
+            <Divider sx={{ my: 2 }} />
+
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1.5 }}>
+              <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
+                Clinician verification (AI overview):
+              </Typography>
+              <Box sx={{ display: 'flex', gap: 1 }}>
+                <Button
+                  size="small"
+                  variant={feedbackStatus === 'accurate' ? 'contained' : 'outlined'}
+                  color="success"
+                  startIcon={<ThumbsUp size={15} />}
+                  onClick={() => handleFeedback(true)}
+                  disabled={feedbackSubmitting || !summaryData.auditLogId}
+                >
+                  Mark Accurate
+                </Button>
+                <Button
+                  size="small"
+                  variant={feedbackStatus === 'inaccurate' ? 'contained' : 'outlined'}
+                  color="error"
+                  startIcon={<ThumbsDown size={15} />}
+                  onClick={() => handleFeedback(false)}
+                  disabled={feedbackSubmitting || !summaryData.auditLogId}
+                >
+                  Mark Inaccurate
+                </Button>
+              </Box>
             </Box>
-            <Typography variant="caption">
-              {summaryData.generatedAt ? `Generated at ${new Date(summaryData.generatedAt).toLocaleString()}` : ''}
-            </Typography>
-          </Box>
-        </Paper>
+
+            {feedbackStatus && (
+              <Alert severity={feedbackStatus === 'accurate' ? 'success' : 'info'} sx={{ mt: 1.5 }}>
+                Feedback saved: marked as {feedbackStatus}.
+              </Alert>
+            )}
+            {feedbackError && (
+              <Alert severity="error" sx={{ mt: 1.5 }}>
+                {feedbackError}
+              </Alert>
+            )}
+
+            <Box sx={{ mt: 2, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1, color: 'text.secondary', fontSize: '0.75rem' }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <Typography variant="caption">Model: {summaryData.generatedBy}</Typography>
+                {summaryData.cached && (
+                  <Chip label="From cache" size="small" color="default" variant="outlined" sx={{ height: 20, fontSize: '0.7rem' }} />
+                )}
+              </Box>
+              <Typography variant="caption">
+                {summaryData.generatedAt ? `Generated at ${new Date(summaryData.generatedAt).toLocaleString()}` : ''}
+              </Typography>
+            </Box>
+          </Paper>
+        </Box>
       )}
     </Box>
   );

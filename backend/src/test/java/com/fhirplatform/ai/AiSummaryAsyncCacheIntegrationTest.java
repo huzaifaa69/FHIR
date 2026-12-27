@@ -158,9 +158,17 @@ class AiSummaryAsyncCacheIntegrationTest {
         JsonNode readyPayload = pollUntilTerminalStatus(patient.getId());
 
         assertThat(readyPayload.get("status").asText()).isEqualTo("ready");
-        assertThat(readyPayload.get("summary").get("statements").get(0).get("text").asText())
-                .isEqualTo("Hemoglobin A1c is 7.4 %.");
-        assertThat(readyPayload.get("summary").get("statements").get(0).get("verified").asBoolean()).isTrue();
+        JsonNode stmts = readyPayload.get("summary").get("statements");
+        assertThat(stmts.size()).isEqualTo(4); // 3 code-generated "records" statements + 1 "ai" statement
+        assertThat(stmts.get(0).get("origin").asText()).isEqualTo("records");
+        assertThat(stmts.get(0).get("text").asText()).isEqualTo("No allergy information recorded");
+        assertThat(stmts.get(0).get("verified").asBoolean()).isTrue();
+        assertThat(stmts.get(3).get("origin").asText()).isEqualTo("ai");
+        assertThat(stmts.get(3).get("text").asText()).isEqualTo("Hemoglobin A1c is 7.4 %.");
+        assertThat(stmts.get(3).get("verified").asBoolean()).isTrue();
+        for (JsonNode s : stmts) {
+            assertThat(s.get("text").asText()).doesNotContain("|");
+        }
         assertThat(readyPayload.get("summary").get("auditLogId").asText()).isNotBlank();
         assertThat(readyPayload.get("generatedAt").asText()).isNotBlank();
         assertThat(cacheRepository.findByPatientId(patient.getId())).isPresent();
@@ -175,7 +183,10 @@ class AiSummaryAsyncCacheIntegrationTest {
                 .andExpect(jsonPath("$.cached").value(true))
                 .andExpect(jsonPath("$.summary.cached").value(true))
                 .andExpect(jsonPath("$.summary.generatedAt").isNotEmpty())
-                .andExpect(jsonPath("$.summary.statements[0].text").value("Hemoglobin A1c is 7.4 %."));
+                .andExpect(jsonPath("$.summary.statements[0].origin").value("records"))
+                .andExpect(jsonPath("$.summary.statements[0].text").value("No allergy information recorded"))
+                .andExpect(jsonPath("$.summary.statements[3].origin").value("ai"))
+                .andExpect(jsonPath("$.summary.statements[3].text").value("Hemoglobin A1c is 7.4 %."));
 
         verify(llmProvider, times(1)).generate(anyString());
     }
@@ -228,9 +239,43 @@ class AiSummaryAsyncCacheIntegrationTest {
 
         JsonNode updated = pollUntilTerminalStatus(patient.getId());
         assertThat(updated.get("status").asText()).isEqualTo("ready");
-        assertThat(updated.get("summary").get("statements").get(0).get("text").asText())
+        assertThat(updated.get("summary").get("statements").get(3).get("origin").asText()).isEqualTo("ai");
+        assertThat(updated.get("summary").get("statements").get(3).get("text").asText())
                 .isEqualTo("Latest Hemoglobin A1c is 6.9 %.");
         verify(llmProvider, times(2)).generate(anyString());
+    }
+
+    @Test
+    void recordsHashChangesWhenAllergyConditionOrMedicationChanges() {
+        PatientContextBuilder builder = new PatientContextBuilder();
+        Patient p = new Patient("hash-p-1", "Test", "Patient", LocalDate.of(1975, 1, 1), "male");
+        Instant ts = Instant.parse("2026-11-12T09:00:00Z");
+
+        PatientContext baseCtx = builder.buildContext(p, List.of(), List.of(), List.of(), List.of(), List.of(), null);
+        PatientContext withMedCtx = builder.buildContext(
+                p,
+                List.of(),
+                List.of(),
+                List.of(new com.fhirplatform.medication.Medication("m-1", p, "active", "order", "1", "Metformin 500 mg", "1-0-1", ts)),
+                List.of(),
+                List.of(),
+                null);
+        PatientContext withAllergyCtx = builder.buildContext(
+                p,
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(),
+                List.of(new com.fhirplatform.allergy.Allergy("a-1", p, "7980", "Penicillin", "active", "high", "Rash", ts)),
+                null);
+
+        String baseHash = asyncService.computeRecordsHash(baseCtx);
+        String medHash = asyncService.computeRecordsHash(withMedCtx);
+        String allergyHash = asyncService.computeRecordsHash(withAllergyCtx);
+
+        assertThat(medHash).isNotEqualTo(baseHash);
+        assertThat(allergyHash).isNotEqualTo(baseHash);
+        assertThat(allergyHash).isNotEqualTo(medHash);
     }
 
     @Test
@@ -263,7 +308,8 @@ class AiSummaryAsyncCacheIntegrationTest {
 
         JsonNode regenerated = pollUntilTerminalStatus(patient.getId());
         assertThat(regenerated.get("status").asText()).isEqualTo("ready");
-        assertThat(regenerated.get("summary").get("statements").get(0).get("text").asText())
+        assertThat(regenerated.get("summary").get("statements").get(3).get("origin").asText()).isEqualTo("ai");
+        assertThat(regenerated.get("summary").get("statements").get(3).get("text").asText())
                 .isEqualTo("Regenerated summary: Hemoglobin A1c 7.4 %.");
         verify(llmProvider, times(2)).generate(anyString());
     }

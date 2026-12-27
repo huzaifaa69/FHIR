@@ -42,7 +42,7 @@ class OllamaLlmProviderTest {
         assertThat(options).isNotNull();
         assertThat(options.get("temperature")).isEqualTo(0.1);
         assertThat(options.get("num_ctx")).isEqualTo(8192);
-        assertThat(options.get("num_predict")).isEqualTo(700);
+        assertThat(options.get("num_predict")).isEqualTo(400);
     }
 
     @Test

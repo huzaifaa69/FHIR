@@ -16,7 +16,7 @@ import java.util.Map;
 @ConditionalOnProperty(name = "ai.provider", havingValue = "ollama", matchIfMissing = true)
 public class OllamaLlmProvider implements LlmProvider {
 
-    public static final int DEFAULT_NUM_PREDICT = 700;
+    public static final int DEFAULT_NUM_PREDICT = 400;
 
     private static final Logger log = LoggerFactory.getLogger(OllamaLlmProvider.class);
 
@@ -34,7 +34,7 @@ public class OllamaLlmProvider implements LlmProvider {
             @Value("${ollama.model:llama3.1:8b}") String model,
             @Value("${ollama.temperature:0.1}") double temperature,
             @Value("${ollama.num-ctx:8192}") int numCtx,
-            @Value("${ollama.num-predict:700}") int numPredict) {
+            @Value("${ollama.num-predict:400}") int numPredict) {
         this.restTemplate = restTemplate;
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.model = model;
