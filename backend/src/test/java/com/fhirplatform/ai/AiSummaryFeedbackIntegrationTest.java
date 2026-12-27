@@ -115,13 +115,13 @@ class AiSummaryFeedbackIntegrationTest {
                 .andExpect(jsonPath("$.statements[1].text").value("No active conditions recorded"))
                 .andExpect(jsonPath("$.statements[2].origin").value("records"))
                 .andExpect(jsonPath("$.statements[2].text").value("No active medications recorded"))
-                .andExpect(jsonPath("$.statements[3].origin").value("ai"))
-                .andExpect(jsonPath("$.statements[3].text").value("Patient demographics on file."))
-                .andExpect(jsonPath("$.statements[3].sources[0].resourceType").value("Patient"))
-                .andExpect(jsonPath("$.statements[3].sources[0].resourceId").value("mock-patient-1"))
-                .andExpect(jsonPath("$.statements[3].sources[0].date").value("1970-01-01"))
+                .andExpect(jsonPath("$.statements[3].origin").value("records"))
+                .andExpect(jsonPath("$.statements[3].text").value("No visits recorded"))
                 .andExpect(jsonPath("$.statements[4].origin").value("ai"))
-                .andExpect(jsonPath("$.statements[4].text").value("Not in the record"))
+                .andExpect(jsonPath("$.statements[4].text").value("Patient demographics on file."))
+                .andExpect(jsonPath("$.statements[4].sources[0].resourceType").value("Patient"))
+                .andExpect(jsonPath("$.statements[4].sources[0].resourceId").value("mock-patient-1"))
+                .andExpect(jsonPath("$.statements[4].sources[0].date").value("1970-01-01"))
                 .andReturn().getResponse().getContentAsString();
 
         JsonNode json = objectMapper.readTree(body);

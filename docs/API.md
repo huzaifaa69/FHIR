@@ -104,14 +104,14 @@ Polls background generation status or fetches a ready cached summary for the pat
 - **Errors**: `403 Forbidden`, `404 Not Found`
 
 ### `POST /api/patients/{id}/ai/summary`
-Synchronous grounded summary generation endpoint (preserved for direct API calls and tests). Each statement in `statements[]` carries `"origin": "records"` (code-generated directly from synced clinical records — allergies, active conditions, active medications, and sorted latest numeric results — always `verified: true`) or `"origin": "ai"` (at most 2 model-generated overview statements covering recent visits and which tests had new values since the previous visit, with citation validation and `Unverified` detection).
+Synchronous grounded summary generation endpoint (preserved for direct API calls and tests). Each statement in `statements[]` carries `"origin": "records"` (code-generated directly from synced clinical records — allergies, active conditions, active medications, total visits + latest date, and sorted latest numeric results across all database observations — always `verified: true`) or `"origin": "ai"` (at most 1 short plain-language introductory sentence of ≤30 words using only age, sex, active conditions by name, and visit count, with citation validation and disallowed-word `Unverified` safety net).
 - **Request (optional)**: `{ "question": "Summarize recent observations" }`
 - **Response (`200 OK`)**:
   ```json
   {
     "auditLogId": "uuid",
     "patientId": "uuid",
-    "summary": "- Four outpatient visits recorded, latest visit on 2026-11-12 [RECORD COUNTS] [Encounter/opd5-enc-4 | 2026-11-12].\n- New values were recorded on 2026-11-12 for Serum Creatinine and Blood pressure [Observation/opd5-obs-cr-4 | 2026-11-12].",
+    "summary": "- 65-year-old male with Chronic kidney disease stage 3 and 4 visits on record [Patient/opd-patient-5] [Condition/opd5-cond-1] [RECORD COUNTS].",
     "statements": [
       {
         "text": "Allergy to Ibuprofen (NSAIDs) (high criticality) — Acute kidney injury flare and gastritis.",
@@ -138,6 +138,15 @@ Synchronous grounded summary generation endpoint (preserved for direct API calls
         "origin": "records"
       },
       {
+        "text": "Visits: 4 in total, most recent on 2026-11-12",
+        "sources": [
+          { "resourceType": "Encounter", "resourceId": "opd5-enc-4", "date": "2026-11-12" },
+          { "resourceType": "System", "resourceId": "RECORD COUNTS" }
+        ],
+        "verified": true,
+        "origin": "records"
+      },
+      {
         "text": "Serum Creatinine 1.82 mg/dL on 2026-11-12 (earlier: 1.74 on 2026-05-16, 1.68 on 2025-11-08)",
         "sources": [
           { "resourceType": "Observation", "resourceId": "opd5-obs-cr-4", "date": "2026-11-12" },
@@ -148,18 +157,11 @@ Synchronous grounded summary generation endpoint (preserved for direct API calls
         "origin": "records"
       },
       {
-        "text": "Four outpatient visits recorded, latest visit on 2026-11-12.",
+        "text": "65-year-old male with Chronic kidney disease stage 3 and 4 visits on record.",
         "sources": [
-          { "resourceType": "System", "resourceId": "RECORD COUNTS" },
-          { "resourceType": "Encounter", "resourceId": "opd5-enc-4", "date": "2026-11-12" }
-        ],
-        "verified": true,
-        "origin": "ai"
-      },
-      {
-        "text": "New values were recorded on 2026-11-12 for Serum Creatinine and Blood pressure.",
-        "sources": [
-          { "resourceType": "Observation", "resourceId": "opd5-obs-cr-4", "date": "2026-11-12" }
+          { "resourceType": "Patient", "resourceId": "opd-patient-5", "date": "1961-11-03" },
+          { "resourceType": "Condition", "resourceId": "opd5-cond-1", "date": "2025-05-12" },
+          { "resourceType": "System", "resourceId": "RECORD COUNTS" }
         ],
         "verified": true,
         "origin": "ai"

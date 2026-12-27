@@ -249,6 +249,15 @@ describe('AiSummaryPanel', () => {
               origin: 'records',
             },
             {
+              text: 'Visits: 26 in total, most recent on 2026-11-12',
+              sources: [
+                { resourceType: 'Encounter', resourceId: 'opd1-enc-26', date: '2026-11-12' },
+                { resourceType: 'System', resourceId: 'RECORD COUNTS' },
+              ],
+              verified: true,
+              origin: 'records',
+            },
+            {
               text: 'Serum Creatinine 1.82 mg/dL on 2026-11-12 (earlier: 1.74 on 2026-05-16, 1.68 on 2025-11-08)',
               sources: [
                 { resourceType: 'Observation', resourceId: 'opd5-obs-cr-4', date: '2026-11-12' },
@@ -259,10 +268,10 @@ describe('AiSummaryPanel', () => {
               origin: 'records',
             },
             {
-              text: 'Four outpatient visits recorded with latest visit on 2026-11-12.',
+              text: '65-year-old male with Type 2 diabetes mellitus, Essential hypertension, and 26 visits.',
               sources: [
+                { resourceType: 'Patient', resourceId: 'opd-patient-1', date: '1961-11-03' },
                 { resourceType: 'System', resourceId: 'RECORD COUNTS' },
-                { resourceType: 'Encounter', resourceId: 'opd1-enc-4', date: '2026-11-12' },
               ],
               verified: true,
               origin: 'ai',
@@ -276,7 +285,7 @@ describe('AiSummaryPanel', () => {
           ],
           sources: [
             { resourceType: 'AllergyIntolerance', resourceId: 'opd1-alg-1', date: '2025-01-15' },
-            { resourceType: 'Encounter', resourceId: 'opd1-enc-4', date: '2026-11-12' },
+            { resourceType: 'Encounter', resourceId: 'opd1-enc-26', date: '2026-11-12' },
           ],
           generatedBy: 'Ollama (llama3.1:8b)',
           grounded: true,
@@ -293,14 +302,17 @@ describe('AiSummaryPanel', () => {
     const latestResultsGroup = await screen.findByTestId('latest-results-group');
     const aiBlock = await screen.findByTestId('ai-overview-section');
 
-    // "From the records" (including Latest results) must appear BEFORE "AI overview"
+    // "From the records" (including Visits and Latest results) must appear BEFORE "AI overview"
     expect(recordsBlock.compareDocumentPosition(aiBlock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(recordsBlock.contains(latestResultsGroup)).toBe(true);
 
-    // "From the records" shows code-generated facts, Latest results sub-group, and chips, with NO AI label or disclaimer
+    // "From the records" shows code-generated facts, Visits with Encounter + System count chips, Latest results, and NO AI label
     expect(within(recordsBlock).getByText('From the records')).toBeInTheDocument();
     expect(within(recordsBlock).getByText(/Allergy to Penicillin/i)).toBeInTheDocument();
     expect(within(recordsBlock).getByText(/Active medications \(2\): Metformin 500 mg 1-0-1 after food; Telmisartan 40 mg OD/)).toBeInTheDocument();
+    expect(within(recordsBlock).getByText('Visits: 26 in total, most recent on 2026-11-12')).toBeInTheDocument();
+    expect(within(recordsBlock).getByText('Encounter/opd1-enc-26 (2026-11-12)')).toBeInTheDocument();
+    expect(within(recordsBlock).getByText('System count')).toBeInTheDocument();
     expect(within(recordsBlock).getByText('AllergyIntolerance/opd1-alg-1 (2025-01-15)')).toBeInTheDocument();
     expect(within(latestResultsGroup).getByText('Latest results')).toBeInTheDocument();
     expect(
@@ -311,10 +323,12 @@ describe('AiSummaryPanel', () => {
     expect(within(latestResultsGroup).getByText('Observation/opd5-obs-cr-4 (2026-11-12)')).toBeInTheDocument();
     expect(within(recordsBlock).queryByText(/\bAI\b/i)).not.toBeInTheDocument();
 
-    // "AI overview" contains disclaimer, AI statements, citation chips, Unverified badge, and feedback buttons
+    // "AI overview" contains disclaimer, AI intro statement, citation chips, Unverified badge, and feedback buttons
     expect(within(aiBlock).getByText('AI overview')).toBeInTheDocument();
     expect(within(aiBlock).getByText(/AI-generated summary\. Verify against the source records\./i)).toBeInTheDocument();
-    expect(within(aiBlock).getByText('Four outpatient visits recorded with latest visit on 2026-11-12.')).toBeInTheDocument();
+    expect(
+      within(aiBlock).getByText('65-year-old male with Type 2 diabetes mellitus, Essential hypertension, and 26 visits.')
+    ).toBeInTheDocument();
     expect(within(aiBlock).getByText('System count')).toBeInTheDocument();
     expect(within(aiBlock).getByText('Unverified')).toBeInTheDocument();
     expect(within(aiBlock).getByText(/Clinician verification \(AI overview\):/i)).toBeInTheDocument();

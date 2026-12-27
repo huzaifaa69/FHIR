@@ -192,22 +192,21 @@ class PatientContextBuilderTest {
 
         String prompt = builder.buildContext(patient, List.of(survey), List.of(), List.of(), null).promptText();
 
-        // Survey verbatim rule + each question/answer on its own line
-        assertThat(prompt).contains("For survey answers, copy the answer exactly as written (for example 'No' stays 'No'). Never rephrase an answer into the opposite meaning.");
+        // Survey formatting inside <PatientRecords> stays verbatim per line
         assertThat(prompt).contains("  * Within the last year, have you been afraid of your partner or ex-partner: No\n");
         assertThat(prompt).contains("  * Do you feel physically and emotionally safe where you currently live [PRAPARE]: Yes\n");
         assertThat(prompt).contains("  * Are you a refugee: No\n");
 
-        // Short overview instructions: max 2 statements, no result value listings, no pipes, no interpretation
-        assertThat(prompt).contains("Write at most 2 statements in total in plain natural sentences");
+        // Constrained 1-sentence intro prompt rules (<= 30 words, no test results/comparisons/older rules)
+        assertThat(prompt).contains("Write EXACTLY ONE plain-language statement of at most 30 words");
+        assertThat(prompt).contains("age, sex, active conditions by name, and number of visits");
+        assertThat(prompt).contains("Do NOT mention test results");
         assertThat(prompt).contains("Do NOT use \"|\" characters, \"Field: value\" lists");
-        assertThat(prompt).contains("Do NOT repeat allergies, conditions, medications, or individual numeric result listings.");
-        assertThat(prompt).contains("one sentence about recent visits using the exact numbers from RECORD COUNTS and the date of the latest visit");
-        assertThat(prompt).contains("which tests had a new value since the previous visit");
-        assertThat(prompt).contains("without saying whether values are better or worse");
-        assertThat(prompt).contains("Never describe any value as normal, abnormal, high, low, elevated, better, worse, improved, or worsened.");
-        assertThat(prompt).contains("Copy yes/no answers exactly. If the record says 'No' do not write that the event happened.");
+        assertThat(prompt).contains("first time", "previous visit", "since", "improved", "worsened",
+                "increased", "decreased", "normal", "abnormal", "high", "low", "elevated", "better", "worse");
         assertThat(prompt).contains("[RECORD COUNTS]");
+        assertThat(prompt).doesNotContain("new value since the previous visit");
+        assertThat(prompt).doesNotContain("Statements 2 to 4");
     }
 
     @Test
@@ -267,7 +266,7 @@ class PatientContextBuilderTest {
         assertThat(prompt).contains("--- ALLERGIES ---\nNo allergy information recorded.");
 
         List<SummaryStatement> facts = context.recordFacts();
-        assertThat(facts).hasSize(3);
+        assertThat(facts).hasSize(4);
         assertThat(facts).allSatisfy(s -> {
             assertThat(s.origin()).isEqualTo(SummaryStatement.ORIGIN_RECORDS);
             assertThat(s.verified()).isTrue();
@@ -277,6 +276,8 @@ class PatientContextBuilderTest {
         assertThat(facts.get(0).sources()).isEmpty();
         assertThat(facts.get(1).text()).isEqualTo("No active conditions recorded");
         assertThat(facts.get(2).text()).isEqualTo("No active medications recorded");
+        assertThat(facts.get(3).text()).isEqualTo("No visits recorded");
+        assertThat(facts.get(3).sources()).isEmpty();
     }
 
     @Test
@@ -311,7 +312,7 @@ class PatientContextBuilderTest {
         PatientContext context = builder.buildContext(patient, List.of(), List.of(), medications, conditions, allergies, null);
         List<SummaryStatement> facts = context.recordFacts();
 
-        assertThat(facts).hasSize(3);
+        assertThat(facts).hasSize(4);
         assertThat(facts).allSatisfy(s -> {
             assertThat(s.origin()).isEqualTo(SummaryStatement.ORIGIN_RECORDS);
             assertThat(s.verified()).isTrue();
@@ -520,5 +521,64 @@ class PatientContextBuilderTest {
         assertThat(latestResults.get(7).sources())
                 .extracting(PatientContext.SourceReference::resourceId)
                 .containsExactly("tsh-2", "tsh-1");
+    }
+
+    @Test
+    void buildsCodeGeneratedVisitsStatementFor26EncountersOneEncounterAndZeroEncounters() {
+        Patient patient = new Patient("opd-patient-7", "Srinivas", "Rao", LocalDate.of(1958, 3, 15), "male");
+        Instant base = Instant.parse("2025-01-01T10:00:00Z");
+
+        // 1. 26 encounters with 20-record cap -> Visits statement must show ALL 26 + latest date
+        List<Encounter> twentySix = new ArrayList<>();
+        for (int i = 0; i < 26; i++) {
+            Instant ts = base.plus(i * 15L, ChronoUnit.DAYS);
+            twentySix.add(new Encounter("enc-" + i, patient, "finished", "AMB", ts, ts.plus(20, ChronoUnit.MINUTES)));
+        }
+        Collections.shuffle(twentySix);
+
+        PatientContext ctx26 = builder.buildContext(patient, List.of(), twentySix, List.of(), null);
+        assertThat(ctx26.promptText()).contains("Encounters shown: 20 of 26 total (most recent only).");
+        assertThat(ctx26.sourceReferences().stream().filter(s -> "Encounter".equals(s.resourceType())).count())
+                .isEqualTo(20);
+
+        SummaryStatement visits26 = ctx26.recordFacts().stream()
+                .filter(s -> s.text().startsWith("Visits:"))
+                .findFirst()
+                .orElseThrow();
+        assertThat(visits26.origin()).isEqualTo(SummaryStatement.ORIGIN_RECORDS);
+        assertThat(visits26.verified()).isTrue();
+        assertThat(visits26.text()).isEqualTo("Visits: 26 in total, most recent on 2026-01-11");
+        assertThat(visits26.sources()).containsExactly(
+                new PatientContext.SourceReference("Encounter", "enc-25", "2026-01-11"),
+                AiSummaryStatementParser.RECORD_COUNTS_SOURCE
+        );
+
+        // 2. 1 encounter -> "Visits: 1 in total, most recent on YYYY-MM-DD"
+        Instant singleDate = Instant.parse("2026-10-05T09:00:00Z");
+        PatientContext ctx1 = builder.buildContext(
+                patient, List.of(),
+                List.of(new Encounter("enc-only", patient, "finished", "AMB", singleDate, singleDate)),
+                List.of(), null);
+        SummaryStatement visits1 = ctx1.recordFacts().stream()
+                .filter(s -> s.text().startsWith("Visits:"))
+                .findFirst()
+                .orElseThrow();
+        assertThat(visits1.origin()).isEqualTo(SummaryStatement.ORIGIN_RECORDS);
+        assertThat(visits1.verified()).isTrue();
+        assertThat(visits1.text()).isEqualTo("Visits: 1 in total, most recent on 2026-10-05");
+        assertThat(visits1.sources()).containsExactly(
+                new PatientContext.SourceReference("Encounter", "enc-only", "2026-10-05"),
+                AiSummaryStatementParser.RECORD_COUNTS_SOURCE
+        );
+
+        // 3. 0 encounters -> "No visits recorded"
+        PatientContext ctx0 = builder.buildContext(patient, List.of(), List.of(), List.of(), null);
+        SummaryStatement visits0 = ctx0.recordFacts().stream()
+                .filter(s -> "No visits recorded".equals(s.text()))
+                .findFirst()
+                .orElseThrow();
+        assertThat(visits0.origin()).isEqualTo(SummaryStatement.ORIGIN_RECORDS);
+        assertThat(visits0.verified()).isTrue();
+        assertThat(visits0.sources()).isEmpty();
     }
 }

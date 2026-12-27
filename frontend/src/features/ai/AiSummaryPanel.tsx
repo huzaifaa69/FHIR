@@ -366,16 +366,23 @@ const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
                       </Typography>
                       {stmt.sources && stmt.sources.length > 0 && (
                         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 0.5 }}>
-                          {stmt.sources.map((src, sIdx) => (
-                            <Chip
-                              key={sIdx}
-                              label={formatSourceLabel(src)}
-                              size="small"
-                              color="primary"
-                              variant="outlined"
-                              sx={{ bgcolor: 'white', fontFamily: 'monospace', fontSize: '0.72rem' }}
-                            />
-                          ))}
+                          {stmt.sources.map((src, sIdx) => {
+                            const isSystemCount = isSystemCountSource(src);
+                            return (
+                              <Chip
+                                key={sIdx}
+                                label={isSystemCount ? 'System count' : formatSourceLabel(src)}
+                                size="small"
+                                color={isSystemCount ? 'info' : 'primary'}
+                                variant="outlined"
+                                sx={
+                                  isSystemCount
+                                    ? { bgcolor: 'white', fontSize: '0.72rem', fontWeight: 500 }
+                                    : { bgcolor: 'white', fontFamily: 'monospace', fontSize: '0.72rem' }
+                                }
+                              />
+                            );
+                          })}
                         </Box>
                       )}
                     </Box>

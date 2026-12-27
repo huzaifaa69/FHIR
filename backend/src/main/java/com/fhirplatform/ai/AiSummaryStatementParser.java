@@ -21,7 +21,7 @@ public class AiSummaryStatementParser {
 
     public static final String NOT_IN_RECORD = "Not in the record";
     public static final String NO_ALLERGY_INFO_RECORDED = "No allergy information recorded";
-    public static final int DEFAULT_MAX_AI_STATEMENTS = 2;
+    public static final int DEFAULT_MAX_AI_STATEMENTS = 1;
     public static final String RECORD_COUNTS_TYPE = "System";
     public static final String RECORD_COUNTS_ID = "RECORD COUNTS";
     public static final SourceReference RECORD_COUNTS_SOURCE =
@@ -44,6 +44,25 @@ public class AiSummaryStatementParser {
     private static final Pattern TRAILING_DANGLING_CONJUNCTION = Pattern.compile(
             "(?i)(?:^|[,;\\s]+)\\b(?:and|or|to)\\s*([.!?])?$"
     );
+    private static final Pattern DISALLOWED_AI_WORDING = Pattern.compile(
+            "(?i)\\b(?:"
+                    + "first\\s+time|"
+                    + "previous\\s+visit|"
+                    + "since|"
+                    + "improved|"
+                    + "worsened|"
+                    + "increased|"
+                    + "decreased|"
+                    + "normal|"
+                    + "abnormal|"
+                    + "high|"
+                    + "low|"
+                    + "elevated|"
+                    + "better|"
+                    + "worse"
+                    + ")\\b"
+    );
+
     private static final Pattern MISSING_INFO_PATTERN = Pattern.compile(
             "(?i)(not in the record|"
                     + "do not contain enough information|"
@@ -131,9 +150,11 @@ public class AiSummaryStatementParser {
                 continue;
             }
 
-            // 2. Lines WITH validated citations are kept as-is (MISSING_INFO_PATTERN is NOT applied)
+            // 2. Lines WITH validated citations are kept as-is (MISSING_INFO_PATTERN is NOT applied),
+            //    but the safety net marks the AI statement unverified if it contains forbidden wording.
             if (!matchedSources.isEmpty()) {
-                statements.add(SummaryStatement.fromAi(statementText, matchedSources, true));
+                boolean safe = !containsDisallowedAiWording(statementText);
+                statements.add(SummaryStatement.fromAi(statementText, matchedSources, safe));
                 continue;
             }
 
@@ -196,6 +217,10 @@ public class AiSummaryStatementParser {
         } while (!result.equals(previous));
 
         return result;
+    }
+
+    private boolean containsDisallowedAiWording(String text) {
+        return text != null && DISALLOWED_AI_WORDING.matcher(text).find();
     }
 
     private boolean isPreambleOrHeaderOnly(String text) {

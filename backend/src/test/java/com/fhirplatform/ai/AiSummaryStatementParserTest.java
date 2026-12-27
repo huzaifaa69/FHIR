@@ -257,28 +257,58 @@ class AiSummaryStatementParserTest {
     }
 
     @Test
-    void setsAiOriginCapsAtMaxTwoStatementsAndRemovesPipes() {
-        SourceReference obs1 = new SourceReference("Observation", "obs-1", "2026-11-12");
+    void setsAiOriginCapsAtMaxOneStatementAndRemovesPipes() {
+        SourceReference pat = new SourceReference("Patient", "p-1", "1961-11-03");
         SourceReference enc1 = new SourceReference("Encounter", "enc-1", "2026-11-12");
-        List<SourceReference> allowed = List.of(obs1, enc1);
+        List<SourceReference> allowed = List.of(pat, enc1);
 
         String raw = """
-                - Four outpatient visits recorded | latest visit on 2026-11-12 [RECORD COUNTS] [Encounter/enc-1 | 2026-11-12].
-                - New values were recorded for Serum Creatinine since the previous visit [Observation/obs-1 | 2026-11-12].
-                - Third extra statement that must be dropped [Observation/obs-1 | 2026-11-12].
-                - Fourth extra statement that must be dropped [Observation/obs-1 | 2026-11-12].
+                - 65-year-old male | 4 visits on record [Patient/p-1] [RECORD COUNTS].
+                - Second extra statement that must be dropped [Encounter/enc-1 | 2026-11-12].
+                - Third extra statement that must be dropped [Encounter/enc-1 | 2026-11-12].
                 """;
 
         List<SummaryStatement> result = parser.parse(raw, allowed, AiSummaryStatementParser.DEFAULT_MAX_AI_STATEMENTS);
 
-        assertThat(AiSummaryStatementParser.DEFAULT_MAX_AI_STATEMENTS).isEqualTo(2);
-        assertThat(result).hasSize(2);
-        assertThat(result).allSatisfy(s -> {
-            assertThat(s.origin()).isEqualTo(SummaryStatement.ORIGIN_AI);
-            assertThat(s.text()).doesNotContain("|");
-        });
-        assertThat(result.get(0).text()).isEqualTo("Four outpatient visits recorded, latest visit on 2026-11-12.");
-        assertThat(result.get(1).text()).isEqualTo("New values were recorded for Serum Creatinine since the previous visit.");
+        assertThat(AiSummaryStatementParser.DEFAULT_MAX_AI_STATEMENTS).isEqualTo(1);
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).origin()).isEqualTo(SummaryStatement.ORIGIN_AI);
+        assertThat(result.get(0).verified()).isTrue();
+        assertThat(result.get(0).text()).isEqualTo("65-year-old male, 4 visits on record.");
+        assertThat(result.get(0).text()).doesNotContain("|");
+    }
+
+    @Test
+    void marksCitedAiStatementUnverifiedWhenContainingDisallowedWording() {
+        SourceReference pat = new SourceReference("Patient", "p-1", "1961-11-03");
+        SourceReference cond = new SourceReference("Condition", "c-1", "2025-05-12");
+        List<SourceReference> allowed = List.of(pat, cond);
+
+        // Clean intro statement stays verified = true
+        List<SummaryStatement> clean = parser.parse(
+                "- 65-year-old male with Type 2 diabetes mellitus and 4 visits [Patient/p-1] [Condition/c-1] [RECORD COUNTS].",
+                allowed,
+                AiSummaryStatementParser.DEFAULT_MAX_AI_STATEMENTS);
+        assertThat(clean).hasSize(1);
+        assertThat(clean.get(0).verified()).isTrue();
+
+        // Every one of the 14 forbidden terms must flip verified to false even with valid citations
+        List<String> disallowedTerms = List.of(
+                "first time", "previous visit", "since", "improved", "worsened",
+                "increased", "decreased", "normal", "abnormal", "high",
+                "low", "elevated", "better", "worse"
+        );
+        for (String term : disallowedTerms) {
+            String raw = "- 65-year-old male with condition noted as " + term + " [Patient/p-1] [Condition/c-1].";
+            List<SummaryStatement> parsed = parser.parse(raw, allowed, AiSummaryStatementParser.DEFAULT_MAX_AI_STATEMENTS);
+            assertThat(parsed)
+                    .withFailMessage("Expected 1 statement for forbidden term '%s'", term)
+                    .hasSize(1);
+            assertThat(parsed.get(0).verified())
+                    .withFailMessage("Expected verified=false when AI statement contains '%s'", term)
+                    .isFalse();
+            assertThat(parsed.get(0).origin()).isEqualTo(SummaryStatement.ORIGIN_AI);
+        }
     }
 
     @Test
