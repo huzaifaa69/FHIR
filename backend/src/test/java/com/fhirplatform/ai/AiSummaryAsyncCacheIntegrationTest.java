@@ -126,14 +126,15 @@ class AiSummaryAsyncCacheIntegrationTest {
     void asyncStartPollsToReadyThenServesCacheHitWithoutCallingLlmAgain() throws Exception {
         CountDownLatch llmStarted = new CountDownLatch(1);
         CountDownLatch releaseLlm = new CountDownLatch(1);
+        int patientAge = java.time.Period.between(
+                patient.getBirthDate(), LocalDate.now(java.time.ZoneOffset.UTC)).getYears();
+        String expectedIntro = "A " + patientAge + "-year-old male with no active conditions recorded.";
 
         when(llmProvider.isAvailable()).thenReturn(true);
         when(llmProvider.generate(anyString())).thenAnswer(inv -> {
             llmStarted.countDown();
             releaseLlm.await(5, TimeUnit.SECONDS);
-            return new LlmGenerationResult(
-                    "- Hemoglobin A1c is 7.4 % [Observation/async-obs-1 | 2026-10-01].",
-                    1200, 40, 2500L, 8192);
+            return new LlmGenerationResult(expectedIntro, 240, 18, 900L, 8192);
         });
 
         // 1. Start returns 202 pending
@@ -168,8 +169,10 @@ class AiSummaryAsyncCacheIntegrationTest {
         assertThat(stmts.get(4).get("origin").asText()).isEqualTo("records");
         assertThat(stmts.get(4).get("text").asText()).isEqualTo("Hemoglobin A1c 7.4 % on 2026-10-01");
         assertThat(stmts.get(5).get("origin").asText()).isEqualTo("ai");
-        assertThat(stmts.get(5).get("text").asText()).isEqualTo("Hemoglobin A1c is 7.4 %.");
+        assertThat(stmts.get(5).get("text").asText()).isEqualTo(expectedIntro);
         assertThat(stmts.get(5).get("verified").asBoolean()).isTrue();
+        assertThat(stmts.get(5).get("sources").get(0).get("resourceType").asText()).isEqualTo("Patient");
+        assertThat(stmts.get(5).get("sources").get(0).get("resourceId").asText()).isEqualTo("async-fhir-1");
         for (JsonNode s : stmts) {
             assertThat(s.get("text").asText()).doesNotContain("|");
         }
@@ -194,7 +197,7 @@ class AiSummaryAsyncCacheIntegrationTest {
                 .andExpect(jsonPath("$.summary.statements[4].origin").value("records"))
                 .andExpect(jsonPath("$.summary.statements[4].text").value("Hemoglobin A1c 7.4 % on 2026-10-01"))
                 .andExpect(jsonPath("$.summary.statements[5].origin").value("ai"))
-                .andExpect(jsonPath("$.summary.statements[5].text").value("Hemoglobin A1c is 7.4 %."));
+                .andExpect(jsonPath("$.summary.statements[5].text").value(expectedIntro));
 
         verify(llmProvider, times(1)).generate(anyString());
     }

@@ -110,10 +110,11 @@ public class PatientAiService {
         LlmGenerationResult generation = llmProvider.generate(context.promptText());
         String llmResponse = generation != null ? generation.text() : llmProvider.generateText(context.promptText());
 
-        // 7. Combine deterministic code-generated facts ("records") with parsed AI overview ("ai", max 4 statements)
+        // 7. Combine deterministic code-generated facts ("records") with parsed AI overview or Q&A answer ("ai")
         List<SummaryStatement> recordStatements = context.recordFacts() != null ? context.recordFacts() : List.of();
-        List<SummaryStatement> aiStatements = statementParser.parse(
-                llmResponse, context.sourceReferences(), AiSummaryStatementParser.DEFAULT_MAX_AI_STATEMENTS);
+        List<SummaryStatement> aiStatements = context.isOverviewMode()
+                ? statementParser.parseOverview(llmResponse, context.overviewMetadata())
+                : statementParser.parse(llmResponse, context.sourceReferences(), AiSummaryStatementParser.DEFAULT_MAX_QUESTION_STATEMENTS);
         List<SummaryStatement> statements = new ArrayList<>(recordStatements.size() + aiStatements.size());
         statements.addAll(recordStatements);
         statements.addAll(aiStatements);

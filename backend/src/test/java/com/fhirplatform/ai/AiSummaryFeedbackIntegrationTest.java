@@ -93,13 +93,16 @@ class AiSummaryFeedbackIntegrationTest {
         assignmentRepository.save(new UserPatientAssignment(provider, patient1));
 
         when(llmProvider.isAvailable()).thenReturn(true);
+        int age1 = java.time.Period.between(LocalDate.of(1970, 1, 1), LocalDate.now(java.time.ZoneOffset.UTC)).getYears();
         when(llmProvider.generateText(anyString()))
-                .thenReturn("- Patient demographics on file [Patient/mock-patient-1 | DOB: 1970-01-01].\n- Allergies: cannot find any record.");
+                .thenReturn("- A " + age1 + "-year-old male with no active conditions recorded.");
     }
 
     @Test
     @WithMockUser(username = "ai-provider@test.com", roles = "PROVIDER")
     void generatesCitedStatementsLogsNoPhiAndSavesClinicianFeedback() throws Exception {
+        int age1 = java.time.Period.between(LocalDate.of(1970, 1, 1), LocalDate.now(java.time.ZoneOffset.UTC)).getYears();
+        String expectedOverview = "A " + age1 + "-year-old male with no active conditions recorded.";
         String body = mockMvc.perform(post("/api/patients/" + patient1.getId() + "/ai/summary")
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -118,7 +121,8 @@ class AiSummaryFeedbackIntegrationTest {
                 .andExpect(jsonPath("$.statements[3].origin").value("records"))
                 .andExpect(jsonPath("$.statements[3].text").value("No visits recorded"))
                 .andExpect(jsonPath("$.statements[4].origin").value("ai"))
-                .andExpect(jsonPath("$.statements[4].text").value("Patient demographics on file."))
+                .andExpect(jsonPath("$.statements[4].text").value(expectedOverview))
+                .andExpect(jsonPath("$.statements[4].verified").value(true))
                 .andExpect(jsonPath("$.statements[4].sources[0].resourceType").value("Patient"))
                 .andExpect(jsonPath("$.statements[4].sources[0].resourceId").value("mock-patient-1"))
                 .andExpect(jsonPath("$.statements[4].sources[0].date").value("1970-01-01"))

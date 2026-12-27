@@ -31,6 +31,13 @@ NOT_IN_RECORD = "Not in the record"
 TOKEN_REFRESH_INTERVAL_SECONDS = 600  # Refresh proactively before 15-min JWT expiry
 WORD_RE = re.compile(r"[a-z0-9]+(?:\.[0-9]+)?")
 
+DEFAULT_OPD_QUESTIONS: list[tuple[str, str]] = [
+    ("opd-patient-6", "What is her HbA1c?"),
+    ("opd-patient-2", "Does she have any drug allergies?"),
+    ("opd-patient-7", "What was the latest HbA1c and what were the earlier values?"),
+    ("opd-patient-1", "Does he take any blood thinners?"),
+]
+
 
 def clean_one_line(value: Any) -> str:
     if value is None:
@@ -379,6 +386,116 @@ def fetch_audit_metrics(
     return metrics
 
 
+def parse_question_specs(spec: str) -> list[tuple[str, str]]:
+    if not spec or spec.strip().lower() == "opd":
+        return list(DEFAULT_OPD_QUESTIONS)
+    items: list[tuple[str, str]] = []
+    for part in spec.split(";"):
+        part = part.strip()
+        if not part:
+            continue
+        if "::" not in part:
+            raise ValueError(f"Invalid question spec '{part}'. Expected 'fhirId::question'.")
+        fid, q = part.split("::", 1)
+        items.append((fid.strip(), q.strip()))
+    return items
+
+
+def run_custom_questions(
+    client: ApiClient,
+    raw_patients: list[dict[str, Any]],
+    spec: str,
+    out_path: Path,
+    timeout: int,
+    retries: int,
+) -> int:
+    q_items = parse_question_specs(spec)
+    by_fhir_id = {str(p.get("fhirId") or ""): p for p in raw_patients}
+    missing = [fid for fid, _ in q_items if fid not in by_fhir_id]
+    if missing:
+        print(f"ERROR: Requested FHIR patient ID(s) not found: {', '.join(missing)}", file=sys.stderr)
+        return 1
+
+    fieldnames = [
+        "patient_id",
+        "fhir_id",
+        "patient_name",
+        "question",
+        "answer_text",
+        "cited_sources",
+        "verified",
+        "not_in_record",
+        "cited_source_records",
+        "duration_seconds",
+        "prompt_eval_count",
+        "prompt_truncated",
+    ]
+    rows: list[dict[str, Any]] = []
+    print(f"Running {len(q_items)} custom clinical questions -> {out_path.name}", flush=True)
+
+    for idx, (fid, question) in enumerate(q_items, start=1):
+        patient = by_fhir_id[fid]
+        pid = patient["id"]
+        pname = f"{clean_one_line(patient.get('lastName'))}, {clean_one_line(patient.get('firstName'))}".strip(", ")
+        record_index = build_source_record_index(client, patient)
+
+        print(f"  [{idx}/{len(q_items)}] {fid} ({pname}): {question}", flush=True)
+        t0 = time.monotonic()
+        resp = call_summary_with_retry(client, pid, question, timeout=timeout, retries=retries)
+        elapsed = time.monotonic() - t0
+        audit_metrics = fetch_audit_metrics(client, pid, resp.get("auditLogId"), elapsed)
+
+        all_stmts = resp.get("statements") or []
+        ai_stmts = [s for s in all_stmts if (clean_one_line(s.get("origin")) or "ai") != "records"]
+        if not ai_stmts:
+            ai_stmts = [{"text": clean_one_line(resp.get("summary")), "sources": [], "verified": False}]
+
+        texts = [clean_one_line(s.get("text")) for s in ai_stmts if clean_one_line(s.get("text"))]
+        combined_answer = " ".join(texts)
+        all_sources: list[dict[str, Any]] = []
+        seen_src: set[tuple[str, str]] = set()
+        for s in ai_stmts:
+            for src in s.get("sources") or []:
+                key = (clean_one_line(src.get("resourceType")).lower(), clean_one_line(src.get("resourceId")))
+                if key not in seen_src:
+                    seen_src.add(key)
+                    all_sources.append(src)
+        cited_str, records_str = lookup_source_texts(all_sources, record_index)
+        all_verified = all(bool(s.get("verified")) for s in ai_stmts)
+        has_not_in_record = any(t.lower() == NOT_IN_RECORD.lower() for t in texts)
+
+        row = {
+            "patient_id": pid,
+            "fhir_id": fid,
+            "patient_name": pname,
+            "question": question,
+            "answer_text": combined_answer,
+            "cited_sources": cited_str,
+            "verified": "true" if all_verified else "false",
+            "not_in_record": "true" if has_not_in_record else "false",
+            "cited_source_records": records_str,
+            "duration_seconds": audit_metrics["duration_seconds"],
+            "prompt_eval_count": audit_metrics["prompt_eval_count"],
+            "prompt_truncated": audit_metrics["prompt_truncated"],
+        }
+        rows.append(row)
+        print(
+            f"      Answer [verified={row['verified']}, not_in_record={row['not_in_record']}, "
+            f"{audit_metrics['duration_seconds']}s, prompt_tok={audit_metrics['prompt_eval_count'] or '?'}]: "
+            f"{combined_answer}",
+            flush=True,
+        )
+        print(f"      Sources: {cited_str or '(none)'}", flush=True)
+
+    with out_path.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(rows)
+
+    print(f"\nWrote {out_path} ({len(rows)} rows).", flush=True)
+    return 0
+
+
 def main() -> int:
     eval_dir = Path(__file__).resolve().parent
 
@@ -424,6 +541,18 @@ def main() -> int:
         default="patient_summary.csv",
         help="Filename for per-patient summary CSV inside output-dir (default: patient_summary.csv)",
     )
+    parser.add_argument(
+        "--questions",
+        nargs="?",
+        const="opd",
+        default=None,
+        help="Run custom clinical questions and save answers to --questions-file (default built-in OPD set, or 'fhirId::question;...')",
+    )
+    parser.add_argument(
+        "--questions-file",
+        default="questions_opd.csv",
+        help="Filename for custom question answers CSV inside output-dir (default: questions_opd.csv)",
+    )
     args = parser.parse_args()
 
     out_dir: Path = args.output_dir.resolve()
@@ -439,6 +568,16 @@ def main() -> int:
 
     page = client.request_json("GET", "/api/patients?page=0&size=100", timeout=30)
     raw_patients = page.get("content", [])
+
+    if args.questions is not None:
+        return run_custom_questions(
+            client=client,
+            raw_patients=raw_patients,
+            spec=args.questions,
+            out_path=out_dir / args.questions_file,
+            timeout=args.timeout,
+            retries=args.retries,
+        )
 
     if args.patients.strip():
         requested_fhir_ids = [fid.strip() for fid in args.patients.split(",") if fid.strip()]

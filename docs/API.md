@@ -104,14 +104,14 @@ Polls background generation status or fetches a ready cached summary for the pat
 - **Errors**: `403 Forbidden`, `404 Not Found`
 
 ### `POST /api/patients/{id}/ai/summary`
-Synchronous grounded summary generation endpoint (preserved for direct API calls and tests). Each statement in `statements[]` carries `"origin": "records"` (code-generated directly from synced clinical records — allergies, active conditions, active medications, total visits + latest date, and sorted latest numeric results across all database observations — always `verified: true`) or `"origin": "ai"` (at most 1 short plain-language introductory sentence of ≤30 words using only age, sex, active conditions by name, and visit count, with citation validation and disallowed-word `Unverified` safety net).
+Synchronous grounded summary generation endpoint (preserved for direct API calls and tests). Each statement in `statements[]` carries `"origin": "records"` (code-generated directly from synced clinical records — allergies, active conditions, active medications, total visits + latest date, and sorted latest numeric results across all database observations — always `verified: true`) or `"origin": "ai"`. When `question` is omitted, the AI overview receives only age, sex, and active condition names, writes 1 introductory sentence (≤25 words) with code-attached `Patient` + matching `Condition` citations, and is checked by the overview safety net (no patient name, no numbers other than age, no time/comparison wording). When `question` is provided, the model answers strictly from the bounded clinical context or returns `"Not in the record"`.
 - **Request (optional)**: `{ "question": "Summarize recent observations" }`
 - **Response (`200 OK`)**:
   ```json
   {
     "auditLogId": "uuid",
     "patientId": "uuid",
-    "summary": "- 65-year-old male with Chronic kidney disease stage 3 and 4 visits on record [Patient/opd-patient-5] [Condition/opd5-cond-1] [RECORD COUNTS].",
+    "summary": "A 65-year-old male with Chronic kidney disease stage 3.",
     "statements": [
       {
         "text": "Allergy to Ibuprofen (NSAIDs) (high criticality) — Acute kidney injury flare and gastritis.",
@@ -157,11 +157,10 @@ Synchronous grounded summary generation endpoint (preserved for direct API calls
         "origin": "records"
       },
       {
-        "text": "65-year-old male with Chronic kidney disease stage 3 and 4 visits on record.",
+        "text": "A 65-year-old male with Chronic kidney disease stage 3.",
         "sources": [
           { "resourceType": "Patient", "resourceId": "opd-patient-5", "date": "1961-11-03" },
-          { "resourceType": "Condition", "resourceId": "opd5-cond-1", "date": "2025-05-12" },
-          { "resourceType": "System", "resourceId": "RECORD COUNTS" }
+          { "resourceType": "Condition", "resourceId": "opd5-cond-1", "date": "2025-05-12" }
         ],
         "verified": true,
         "origin": "ai"

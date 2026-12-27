@@ -169,12 +169,11 @@ class PatientAiServiceTest {
                 new Observation("o-1", mockPatient, null, "final", "laboratory", "2160-0", "Serum Creatinine", "1.82", "mg/dL", ts)
         ));
 
-        String rawLlm = """
-                - 46-year-old male | Type 2 diabetes mellitus and 1 visit [Patient/fhir-123] [Condition/c-1] [RECORD COUNTS].
-                - Second extra statement that must be dropped [Encounter/e-1 | 2026-11-12].
-                - Third extra statement that must be dropped [Observation/o-1 | 2026-11-12].
-                """;
-        when(llmProvider.generate(anyString())).thenReturn(new LlmGenerationResult(rawLlm, 900, 40, 1500L, 8192));
+        int expectedAge = java.time.Period.between(
+                mockPatient.getBirthDate(), java.time.LocalDate.now(java.time.ZoneOffset.UTC)).getYears();
+        String rawLlm = "- A " + expectedAge + "-year-old male | with Type 2 diabetes mellitus.\n"
+                + "- Second extra statement that must be dropped.";
+        when(llmProvider.generate(anyString())).thenReturn(new LlmGenerationResult(rawLlm, 220, 20, 800L, 8192));
 
         AiSummaryResponse response = realContextService.generatePatientSummary(
                 patientId, "doctor@clinic.test", new AiSummaryRequest());
@@ -200,9 +199,13 @@ class PatientAiServiceTest {
         assertThat(recordStmts.get(4).text()).isEqualTo("Serum Creatinine 1.82 mg/dL on 2026-11-12");
         assertThat(recordStmts.get(4).sources()).extracting(SourceReference::resourceId).containsExactly("o-1");
 
-        // AI statement count is at most 1
+        // AI overview has at most 1 statement with code-attached Patient + matched Condition sources
         assertThat(aiStmts).hasSize(1);
         assertThat(aiStmts.get(0).verified()).isTrue();
+        assertThat(aiStmts.get(0).sources()).containsExactly(
+                new SourceReference("Patient", "fhir-123", "1980-01-01"),
+                new SourceReference("Condition", "c-1", "2026-11-12")
+        );
 
         // Records statements always precede AI statement and no statement contains "|"
         assertThat(response.getStatements().subList(0, 5)).isEqualTo(recordStmts);

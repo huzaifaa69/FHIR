@@ -337,4 +337,101 @@ class AiSummaryStatementParserTest {
         assertThat(result.get(2).text()).isEqualTo("Value (42 on 2026-05-16).");
         assertThat(result.get(3).text()).isEqualTo("Outpatient visit logged.");
     }
+
+    @Test
+    void parseOverviewAttachesPatientAndMatchingConditionSourcesDeterministically() {
+        SourceReference patRef = new SourceReference("Patient", "opd-patient-5", "1961-11-03");
+        SourceReference ckdRef = new SourceReference("Condition", "opd5-cond-1", "2025-05-12");
+        SourceReference dmRef = new SourceReference("Condition", "opd5-cond-2", "2025-05-12");
+        SourceReference htnRef = new SourceReference("Condition", "opd5-cond-3", "2025-05-12");
+
+        PatientContext.OverviewMetadata meta = new PatientContext.OverviewMetadata(
+                patRef,
+                "Venkateshwarlu",
+                "Bollam",
+                65,
+                List.of(
+                        new PatientContext.ActiveConditionInfo("Chronic kidney disease stage 3", ckdRef),
+                        new PatientContext.ActiveConditionInfo("Type 2 diabetes mellitus", dmRef),
+                        new PatientContext.ActiveConditionInfo("Essential hypertension", htnRef)
+                )
+        );
+
+        // Even with NO citations from the model, Patient + matched Conditions are attached by code
+        // and embedded numbers in "stage 3" / "Type 2" plus "65-year-old" do NOT trigger false positives
+        List<SummaryStatement> result = parser.parseOverview(
+                "- A 65-year-old male with Chronic kidney disease stage 3 and Type 2 diabetes mellitus.\n- Extra second line ignored.",
+                meta);
+
+        assertThat(result).hasSize(1);
+        assertThat(result.get(0).origin()).isEqualTo(SummaryStatement.ORIGIN_AI);
+        assertThat(result.get(0).verified()).isTrue();
+        assertThat(result.get(0).text())
+                .isEqualTo("A 65-year-old male with Chronic kidney disease stage 3 and Type 2 diabetes mellitus.");
+        assertThat(result.get(0).sources()).containsExactly(patRef, ckdRef, dmRef);
+        assertThat(result.get(0).sources()).doesNotContain(htnRef);
+    }
+
+    @Test
+    void parseOverviewSafetyNetFlagsRealFailuresNamesExtraNumbersAndAllDisallowedWords() {
+        SourceReference pat7 = new SourceReference("Patient", "opd-patient-7", "1964-06-15");
+        SourceReference dm7 = new SourceReference("Condition", "opd7-cond-1", "2025-01-10");
+        SourceReference htn7 = new SourceReference("Condition", "opd7-cond-2", "2025-01-10");
+        PatientContext.OverviewMetadata meta7 = new PatientContext.OverviewMetadata(
+                pat7,
+                "Narasimha",
+                "Gaddam",
+                62,
+                List.of(
+                        new PatientContext.ActiveConditionInfo("Type 2 diabetes mellitus", dm7),
+                        new PatientContext.ActiveConditionInfo("Essential hypertension", htn7)
+                )
+        );
+
+        // Real failure 1 from v1 evaluation: "with 20 visits in the past year"
+        List<SummaryStatement> fail1 = parser.parseOverview(
+                "The patient, a 62-year-old male, has been diagnosed with Type 2 diabetes mellitus and Essential hypertension, with 20 visits in the past year.",
+                meta7);
+        assertThat(fail1).hasSize(1);
+        assertThat(fail1.get(0).verified()).isFalse();
+        assertThat(fail1.get(0).sources()).containsExactly(pat7, dm7, htn7);
+
+        // Real failure 2 from v1 evaluation: "which is her first visit"
+        SourceReference pat6 = new SourceReference("Patient", "opd-patient-6", "1989-07-20");
+        PatientContext.OverviewMetadata meta6 = new PatientContext.OverviewMetadata(
+                pat6, "Ananya", "Chintala", 37, List.of());
+        List<SummaryStatement> fail2 = parser.parseOverview(
+                "A 37-year-old female patient with no active conditions has been seen for an outpatient visit, which is her first visit.",
+                meta6);
+        assertThat(fail2).hasSize(1);
+        assertThat(fail2.get(0).verified()).isFalse();
+        assertThat(fail2.get(0).sources()).containsExactly(pat6);
+
+        // Patient first name or surname -> verified=false
+        assertThat(parser.parseOverview("A 62-year-old male, Narasimha, with Essential hypertension.", meta7)
+                .get(0).verified()).isFalse();
+        assertThat(parser.parseOverview("A 62-year-old male named Gaddam with Essential hypertension.", meta7)
+                .get(0).verified()).isFalse();
+
+        // Any number other than patient's age (outside verbatim matched condition names) -> verified=false
+        assertThat(parser.parseOverview("A 62-year-old male with 5 medications and Essential hypertension.", meta7)
+                .get(0).verified()).isFalse();
+        assertThat(parser.parseOverview("A 55-year-old male with Essential hypertension.", meta7)
+                .get(0).verified()).isFalse();
+
+        // Every one of the 19 disallowed words -> verified=false
+        List<String> disallowedWords = List.of(
+                "first", "previous", "since", "past", "recent", "currently", "year", "month",
+                "improved", "worsened", "increased", "decreased",
+                "normal", "abnormal", "high", "low", "elevated", "better", "worse"
+        );
+        for (String word : disallowedWords) {
+            String sentence = "A 62-year-old male with Essential hypertension noted " + word + ".";
+            List<SummaryStatement> parsed = parser.parseOverview(sentence, meta7);
+            assertThat(parsed).hasSize(1);
+            assertThat(parsed.get(0).verified())
+                    .withFailMessage("Expected verified=false when overview contains '%s'", word)
+                    .isFalse();
+        }
+    }
 }

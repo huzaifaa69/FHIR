@@ -70,7 +70,7 @@ class PatientContextBuilderTest {
         Collections.shuffle(encounters);
         Collections.shuffle(medications);
 
-        PatientContext context = builder.buildContext(patient, observations, encounters, medications, null);
+        PatientContext context = builder.buildContext(patient, observations, encounters, medications, "Summarize clinical records.");
         String prompt = context.promptText();
 
         // Patient (1) + 20 obs + 20 enc + 20 med = 61 authoritative sources
@@ -109,7 +109,7 @@ class PatientContextBuilderTest {
                 new Observation("obs-new-3", patient, null, "final", "lab", "1", "Test", "4", "u", base.plus(3, ChronoUnit.DAYS))
         );
 
-        PatientContext context = smallCapBuilder.buildContext(patient, observations, Collections.emptyList(), Collections.emptyList(), null);
+        PatientContext context = smallCapBuilder.buildContext(patient, observations, Collections.emptyList(), Collections.emptyList(), "What are the recent labs?");
         assertThat(context.sourceReferences().stream().filter(s -> s.resourceType().equals("Observation")).map(PatientContext.SourceReference::resourceId))
                 .containsExactly("obs-new-3", "obs-new-2", "obs-new-1");
     }
@@ -135,7 +135,7 @@ class PatientContextBuilderTest {
                 new Encounter("e-other", patient, "finished", "XYZ", ts.minus(5, ChronoUnit.DAYS), ts)
         );
 
-        String prompt = builder.buildContext(patient, List.of(), encounters, List.of(), null).promptText();
+        String prompt = builder.buildContext(patient, List.of(), encounters, List.of(), "Describe recent visits.").promptText();
 
         assertThat(prompt).contains("Type: Ambulatory (outpatient visit)");
         assertThat(prompt).contains("Type: Emergency");
@@ -169,7 +169,7 @@ class PatientContextBuilderTest {
                 new Medication("med-2", patient, "active", "order", "2", "Metformin", "Daily", base)
         );
 
-        String prompt = builder.buildContext(patient, observations, encounters, medications, null).promptText();
+        String prompt = builder.buildContext(patient, observations, encounters, medications, "How many visits and tests are recorded?").promptText();
 
         assertThat(prompt).contains("Do NOT count records by yourself");
         assertThat(prompt).contains("--- RECORD COUNTS ---");
@@ -190,23 +190,19 @@ class PatientContextBuilderTest {
                 "PRAPARE", prapareValue, null, Instant.parse("2026-05-01T10:00:00Z")
         );
 
-        String prompt = builder.buildContext(patient, List.of(survey), List.of(), List.of(), null).promptText();
+        String prompt = builder.buildContext(patient, List.of(survey), List.of(), List.of(), "What did the PRAPARE survey report?").promptText();
 
         // Survey formatting inside <PatientRecords> stays verbatim per line
         assertThat(prompt).contains("  * Within the last year, have you been afraid of your partner or ex-partner: No\n");
         assertThat(prompt).contains("  * Do you feel physically and emotionally safe where you currently live [PRAPARE]: Yes\n");
         assertThat(prompt).contains("  * Are you a refugee: No\n");
 
-        // Constrained 1-sentence intro prompt rules (<= 30 words, no test results/comparisons/older rules)
-        assertThat(prompt).contains("Write EXACTLY ONE plain-language statement of at most 30 words");
-        assertThat(prompt).contains("age, sex, active conditions by name, and number of visits");
-        assertThat(prompt).contains("Do NOT mention test results");
-        assertThat(prompt).contains("Do NOT use \"|\" characters, \"Field: value\" lists");
-        assertThat(prompt).contains("first time", "previous visit", "since", "improved", "worsened",
-                "increased", "decreased", "normal", "abnormal", "high", "low", "elevated", "better", "worse");
+        // Question-mode accuracy guardrails
+        assertThat(prompt).contains("respond with exactly: \"Not in the record\"");
+        assertThat(prompt).contains("No allergy information recorded");
+        assertThat(prompt).contains("State values, units, and medication dosage text verbatim as stored");
+        assertThat(prompt).contains("Copy yes/no answers exactly.");
         assertThat(prompt).contains("[RECORD COUNTS]");
-        assertThat(prompt).doesNotContain("new value since the previous visit");
-        assertThat(prompt).doesNotContain("Statements 2 to 4");
     }
 
     @Test
@@ -232,7 +228,7 @@ class PatientContextBuilderTest {
                 new Medication("med-2", patient, "active", "order", "456", "Telmisartan 40 MG", "OD", base.plus(1, ChronoUnit.DAYS))
         );
 
-        PatientContext context = capBuilder.buildContext(patient, List.of(), List.of(), medications, conditions, allergies, null);
+        PatientContext context = capBuilder.buildContext(patient, List.of(), List.of(), medications, conditions, allergies, "List active conditions, allergies, and medications.");
         String prompt = context.promptText();
 
         assertThat(prompt).contains("Allergies shown: 2 of 3 total (most recent only).");
@@ -259,7 +255,7 @@ class PatientContextBuilderTest {
     @Test
     void indicatesNoAllergyInformationRecordedWhenAllergyListEmpty() {
         Patient patient = new Patient("p-5", "Meera", "Nair", LocalDate.of(1985, 2, 14), "female");
-        PatientContext context = builder.buildContext(patient, List.of(), List.of(), List.of(), List.of(), List.of(), null);
+        PatientContext context = builder.buildContext(patient, List.of(), List.of(), List.of(), List.of(), List.of(), "Does she have any allergies?");
         String prompt = context.promptText();
 
         assertThat(prompt).contains("Allergies shown: 0 of 0 total.");
@@ -366,7 +362,7 @@ class PatientContextBuilderTest {
                 new Observation("surv-1", patient, null, "final", "survey", "93025-5", "PRAPARE", "Stress: Low", null, Instant.parse("2026-11-12T09:05:00Z"))
         );
 
-        String prompt = builder.buildContext(patient, observations, List.of(), List.of(), null).promptText();
+        String prompt = builder.buildContext(patient, observations, List.of(), List.of(), "What are the creatinine and BP trends?").promptText();
 
         int trendStart = prompt.indexOf("--- REPEATED NUMERIC TESTS (Latest and up to 2 earlier) ---");
         int obsStart = prompt.indexOf("--- OBSERVATIONS (Vitals & Labs) ---");
@@ -482,7 +478,7 @@ class PatientContextBuilderTest {
         assertThat(observations).hasSize(35); // > 30 observations across 8 distinct numeric tests
         Collections.shuffle(observations);
 
-        PatientContext context = builder.buildContext(patient, observations, List.of(), List.of(), null);
+        PatientContext context = builder.buildContext(patient, observations, List.of(), List.of(), "Summarize labs.");
 
         // 1. LLM prompt MUST remain capped at 20 observations
         assertThat(context.promptText()).contains("Observations shown: 20 of 35 total (most recent only).");
@@ -537,9 +533,17 @@ class PatientContextBuilderTest {
         Collections.shuffle(twentySix);
 
         PatientContext ctx26 = builder.buildContext(patient, List.of(), twentySix, List.of(), null);
-        assertThat(ctx26.promptText()).contains("Encounters shown: 20 of 26 total (most recent only).");
+        // Overview prompt must NOT include RECORD COUNTS or any visit/encounter count
+        assertThat(ctx26.isOverviewMode()).isTrue();
+        assertThat(ctx26.promptText()).doesNotContain("RECORD COUNTS");
+        assertThat(ctx26.promptText()).doesNotContain("Encounters shown");
+        assertThat(ctx26.promptText()).doesNotContain("26");
         assertThat(ctx26.sourceReferences().stream().filter(s -> "Encounter".equals(s.resourceType())).count())
                 .isEqualTo(20);
+
+        // Full question mode keeps the 20-record cap in RECORD COUNTS
+        PatientContext ctx26Question = builder.buildContext(patient, List.of(), twentySix, List.of(), "How many visits?");
+        assertThat(ctx26Question.promptText()).contains("Encounters shown: 20 of 26 total (most recent only).");
 
         SummaryStatement visits26 = ctx26.recordFacts().stream()
                 .filter(s -> s.text().startsWith("Visits:"))
@@ -580,5 +584,64 @@ class PatientContextBuilderTest {
         assertThat(visits0.origin()).isEqualTo(SummaryStatement.ORIGIN_RECORDS);
         assertThat(visits0.verified()).isTrue();
         assertThat(visits0.sources()).isEmpty();
+    }
+
+    @Test
+    void overviewPromptReceivesOnlyAgeSexAndActiveConditionNamesWithoutRecordCountsVisitsOrName() {
+        Patient patient = new Patient("opd-patient-7", "Narasimha", "Gaddam", LocalDate.of(1964, 6, 15), "male");
+        Instant ts = Instant.parse("2026-11-16T10:00:00Z");
+
+        List<Condition> conditions = List.of(
+                new Condition("opd7-cond-1", patient, "44054006", "Type 2 diabetes mellitus", "active", "confirmed", ts, ts),
+                new Condition("opd7-cond-2", patient, "59621000", "Essential hypertension", "active", "confirmed", ts, ts),
+                new Condition("opd7-cond-old", patient, "1234", "Acute bronchitis", "resolved", "confirmed", ts, ts)
+        );
+        List<Allergy> allergies = List.of(
+                new Allergy("opd7-alg-1", patient, "1191", "Aspirin", "active", "low", "Gastric upset", ts)
+        );
+        List<Medication> medications = List.of(
+                new Medication("opd7-med-1", patient, "active", "order", "1", "Metformin 500 mg", "1-0-1 after food", ts)
+        );
+        List<Encounter> encounters = List.of(
+                new Encounter("opd7-enc-1", patient, "finished", "AMB", ts, ts)
+        );
+        List<Observation> observations = List.of(
+                new Observation("opd7-obs-1", patient, null, "final", "laboratory", "4548-4", "Hemoglobin A1c", "7.5", "%", ts)
+        );
+
+        PatientContext ctx = builder.buildContext(patient, observations, encounters, medications, conditions, allergies, null);
+        String prompt = ctx.promptText();
+
+        assertThat(ctx.isOverviewMode()).isTrue();
+        assertThat(ctx.overviewMetadata()).isNotNull();
+        assertThat(ctx.overviewMetadata().patientSource()).isEqualTo(new PatientContext.SourceReference("Patient", "opd-patient-7", "1964-06-15"));
+        assertThat(ctx.overviewMetadata().firstName()).isEqualTo("Narasimha");
+        assertThat(ctx.overviewMetadata().lastName()).isEqualTo("Gaddam");
+        assertThat(ctx.overviewMetadata().activeConditions())
+                .extracting(PatientContext.ActiveConditionInfo::name)
+                .containsExactly("Type 2 diabetes mellitus", "Essential hypertension");
+
+        // Prompt must contain ONLY age, sex, and active condition names inside <PatientRecords>
+        int start = prompt.indexOf("<PatientRecords>\n") + "<PatientRecords>\n".length();
+        int end = prompt.indexOf("</PatientRecords>");
+        String recordsBlock = prompt.substring(start, end);
+
+        assertThat(recordsBlock).contains("Age: " + ctx.overviewMetadata().ageYears());
+        assertThat(recordsBlock).contains("Sex: male");
+        assertThat(recordsBlock).contains("- Type 2 diabetes mellitus");
+        assertThat(recordsBlock).contains("- Essential hypertension");
+
+        // Must NOT receive RECORD COUNTS, visits/encounters, name, resolved conditions, allergies, meds, or labs
+        assertThat(recordsBlock).doesNotContain("RECORD COUNTS");
+        assertThat(recordsBlock).doesNotContain("Encounter");
+        assertThat(recordsBlock).doesNotContain("visit");
+        assertThat(recordsBlock).doesNotContain("Narasimha");
+        assertThat(recordsBlock).doesNotContain("Gaddam");
+        assertThat(recordsBlock).doesNotContain("Acute bronchitis");
+        assertThat(recordsBlock).doesNotContain("Aspirin");
+        assertThat(recordsBlock).doesNotContain("Metformin");
+        assertThat(recordsBlock).doesNotContain("Hemoglobin A1c");
+        assertThat(prompt).contains("at most 25 words");
+        assertThat(prompt).doesNotContain("RECORD COUNTS");
     }
 }

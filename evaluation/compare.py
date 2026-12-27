@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import datetime
 import re
 from collections import Counter
 from pathlib import Path
@@ -340,6 +341,141 @@ def run_opd_mode(d: Path) -> int:
     return 0
 
 
+BIRTHDATE_RE = re.compile(r"BirthDate=(\d{4}-\d{2}-\d{2})")
+CONDITION_NAME_RE = re.compile(r"Condition/[^:]+:\s*([^(]+?)\s*\(")
+
+
+def parse_age_from_records(rows: list[dict[str, str]]) -> dict[str, int]:
+    """Extract expected age in years per fhir_id from Patient BirthDate in cited_source_records."""
+    today = datetime.datetime.now(datetime.timezone.utc).date()
+    ages: dict[str, int] = {}
+    for row in rows:
+        fid = row.get("fhir_id", "")
+        if not fid or fid in ages:
+            continue
+        m = BIRTHDATE_RE.search(row.get("cited_source_records", ""))
+        if m:
+            dob = datetime.date.fromisoformat(m.group(1))
+            age = today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
+            ages[fid] = age
+    return ages
+
+
+def non_age_numbers_in_ai_row(
+    row: dict[str, str],
+    expected_age: int | None,
+    mask_condition_names: bool = False,
+) -> list[str]:
+    text = row.get("statement_text", "")
+    if mask_condition_names:
+        cond_names = [m.group(1).strip() for m in CONDITION_NAME_RE.finditer(row.get("cited_source_records", ""))]
+        for cname in sorted(cond_names, key=len, reverse=True):
+            if cname:
+                text = re.sub(re.escape(cname), " ", text, flags=re.I)
+    age_str = str(expected_age) if expected_age is not None else None
+    found = NUM_RE.findall(text)
+    return [n for n in found if age_str is None or n != age_str]
+
+
+def compute_opd_snapshot(res_rows: list[dict[str, str]], sum_rows: list[dict[str, str]]) -> dict[str, Any]:
+    ages = parse_age_from_records(res_rows)
+    ai_rows = [r for r in res_rows if r.get("origin", "").strip().lower() != "records"]
+    ai_verified = sum(1 for r in ai_rows if r.get("verified", "").strip().lower() == "true")
+    ai_unverified = len(ai_rows) - ai_verified
+
+    raw_num_rows: list[tuple[dict[str, str], list[str]]] = []
+    stray_num_rows: list[tuple[dict[str, str], list[str]]] = []
+    for r in ai_rows:
+        fid = r.get("fhir_id", "")
+        age = ages.get(fid)
+        raw_nums = non_age_numbers_in_ai_row(r, age, mask_condition_names=False)
+        stray_nums = non_age_numbers_in_ai_row(r, age, mask_condition_names=True)
+        if raw_nums:
+            raw_num_rows.append((r, raw_nums))
+        if stray_nums:
+            stray_num_rows.append((r, stray_nums))
+
+    durations: list[float] = []
+    prompt_tokens: list[int] = []
+    overlaps: list[float] = []
+    truncated = 0
+    for s in sum_rows:
+        for col in ("run1_duration_seconds", "run2_duration_seconds"):
+            v = s.get(col, "").strip()
+            if v:
+                durations.append(float(v))
+        for col in ("run1_prompt_eval_count", "run2_prompt_eval_count"):
+            v = s.get(col, "").strip()
+            if v:
+                prompt_tokens.append(int(v))
+        ov = s.get("run1_run2_word_overlap", "").strip()
+        if ov:
+            overlaps.append(float(ov))
+        for col in ("run1_prompt_truncated", "run2_prompt_truncated"):
+            if s.get(col, "").strip().lower() == "true":
+                truncated += 1
+
+    return {
+        "total_rows": len(res_rows),
+        "ai_rows": ai_rows,
+        "ai_total": len(ai_rows),
+        "ai_verified": ai_verified,
+        "ai_unverified": ai_unverified,
+        "raw_num_rows": raw_num_rows,
+        "stray_num_rows": stray_num_rows,
+        "mean_duration_s": (sum(durations) / len(durations)) if durations else None,
+        "max_duration_s": max(durations) if durations else None,
+        "mean_prompt_tokens": (sum(prompt_tokens) / len(prompt_tokens)) if prompt_tokens else None,
+        "mean_overlap": (sum(overlaps) / len(overlaps)) if overlaps else None,
+        "min_overlap": min(overlaps) if overlaps else None,
+        "truncated_runs": truncated,
+    }
+
+
+def run_opd_compare_mode(d: Path) -> int:
+    _, v1_res = load_csv(d / "results_opd.csv")
+    _, v1_sum = load_csv(d / "patient_summary_opd.csv")
+    _, v2_res = load_csv(d / "results_opd_v2.csv")
+    _, v2_sum = load_csv(d / "patient_summary_opd_v2.csv")
+
+    b = compute_opd_snapshot(v1_res, v1_sum)
+    a = compute_opd_snapshot(v2_res, v2_sum)
+
+    print("=== OPD EVALUATION BEFORE (v1) vs AFTER (v2) ===")
+    print(f"{'Metric':<52} {'Before (v1)':>12} {'After (v2)':>12}")
+    print("-" * 78)
+    print(f"{'Total statement rows (8 patients x 2 runs)':<52} {b['total_rows']:>12d} {a['total_rows']:>12d}")
+    print(f"{'AI overview statements total':<52} {b['ai_total']:>12d} {a['ai_total']:>12d}")
+    print(f"{'AI overview statements verified=true':<52} {b['ai_verified']:>12d} {a['ai_verified']:>12d}")
+    print(f"{'AI overview statements verified=false (unverified)':<52} {b['ai_unverified']:>12d} {a['ai_unverified']:>12d}")
+    print(f"{'AI stmts with stray number != age (excl. cond name)':<52} {len(b['stray_num_rows']):>12d} {len(a['stray_num_rows']):>12d}")
+    print(f"{'AI stmts with ANY number != age (incl. Type 2/stg 3)':<52} {len(b['raw_num_rows']):>12d} {len(a['raw_num_rows']):>12d}")
+    print(f"{'Mean duration per run (seconds)':<52} {fmt(b['mean_duration_s']):>12} {fmt(a['mean_duration_s']):>12}")
+    print(f"{'Max duration per run (seconds)':<52} {fmt(b['max_duration_s']):>12} {fmt(a['max_duration_s']):>12}")
+    print(f"{'Mean prompt tokens':<52} {fmt(b['mean_prompt_tokens'], 0):>12} {fmt(a['mean_prompt_tokens'], 0):>12}")
+    print(f"{'Run1/Run2 word overlap (mean)':<52} {fmt(b['mean_overlap'], 4):>12} {fmt(a['mean_overlap'], 4):>12}")
+    print(f"{'Run1/Run2 word overlap (min)':<52} {fmt(b['min_overlap'], 4):>12} {fmt(a['min_overlap'], 4):>12}")
+    print(f"{'Prompt truncated runs':<52} {b['truncated_runs']:>12d} {a['truncated_runs']:>12d}")
+
+    print("\n--- Before (v1): AI statements with stray number != age ---")
+    for r, nums in b["stray_num_rows"]:
+        print(f"  [{r['fhir_id']} run {r['run_number']} nums={','.join(nums)}] {r['statement_text']}")
+
+    print("\n--- After (v2): AI statements with stray number != age ---")
+    if not a["stray_num_rows"]:
+        print("  (none)")
+    for r, nums in a["stray_num_rows"]:
+        print(f"  [{r['fhir_id']} run {r['run_number']} nums={','.join(nums)}] {r['statement_text']}")
+
+    print("\n--- After (v2): ALL 16 AI OVERVIEW STATEMENTS ---")
+    for r in a["ai_rows"]:
+        print(
+            f"  {r['fhir_id']} run {r['run_number']} [verified={r['verified']}]: "
+            f"{r['statement_text']}  <{r['cited_sources']}>"
+        )
+    return 0
+
+
 def main() -> int:
     eval_dir = Path(__file__).resolve().parent
     parser = argparse.ArgumentParser(description="Compare baseline vs after evaluation CSVs, or analyze OPD evaluation.")
@@ -350,9 +486,16 @@ def main() -> int:
         action="store_true",
         help="Analyze evaluation/results_opd.csv and patient_summary_opd.csv and write human_review_opd.csv",
     )
+    parser.add_argument(
+        "--opd-compare",
+        action="store_true",
+        help="Print before (results_opd.csv) vs after (results_opd_v2.csv) OPD evaluation comparison",
+    )
     args = parser.parse_args()
 
     d: Path = args.dir.resolve()
+    if args.opd_compare:
+        return run_opd_compare_mode(d)
     if args.opd:
         return run_opd_mode(d)
     _, base_res = load_csv(d / "results_baseline.csv")

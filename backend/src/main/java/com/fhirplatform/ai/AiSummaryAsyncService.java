@@ -299,8 +299,12 @@ public class AiSummaryAsyncService {
             List<SummaryStatement> recordStatements = snapshot.context().recordFacts() != null
                     ? snapshot.context().recordFacts()
                     : List.of();
-            List<SummaryStatement> aiStatements = statementParser.parse(
-                    llmResponse, snapshot.context().sourceReferences(), AiSummaryStatementParser.DEFAULT_MAX_AI_STATEMENTS);
+            List<SummaryStatement> aiStatements = snapshot.context().isOverviewMode()
+                    ? statementParser.parseOverview(llmResponse, snapshot.context().overviewMetadata())
+                    : statementParser.parse(
+                            llmResponse,
+                            snapshot.context().sourceReferences(),
+                            AiSummaryStatementParser.DEFAULT_MAX_QUESTION_STATEMENTS);
             List<SummaryStatement> statements = new ArrayList<>(recordStatements.size() + aiStatements.size());
             statements.addAll(recordStatements);
             statements.addAll(aiStatements);

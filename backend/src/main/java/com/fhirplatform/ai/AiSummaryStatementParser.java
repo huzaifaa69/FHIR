@@ -22,6 +22,7 @@ public class AiSummaryStatementParser {
     public static final String NOT_IN_RECORD = "Not in the record";
     public static final String NO_ALLERGY_INFO_RECORDED = "No allergy information recorded";
     public static final int DEFAULT_MAX_AI_STATEMENTS = 1;
+    public static final int DEFAULT_MAX_QUESTION_STATEMENTS = 4;
     public static final String RECORD_COUNTS_TYPE = "System";
     public static final String RECORD_COUNTS_ID = "RECORD COUNTS";
     public static final SourceReference RECORD_COUNTS_SOURCE =
@@ -44,6 +45,32 @@ public class AiSummaryStatementParser {
     private static final Pattern TRAILING_DANGLING_CONJUNCTION = Pattern.compile(
             "(?i)(?:^|[,;\\s]+)\\b(?:and|or|to)\\s*([.!?])?$"
     );
+    private static final Pattern NUMBER_PATTERN = Pattern.compile("\\d+(?:\\.\\d+)?");
+
+    private static final Pattern OVERVIEW_DISALLOWED_WORDING = Pattern.compile(
+            "(?i)\\b(?:"
+                    + "first|"
+                    + "previous|"
+                    + "since|"
+                    + "past|"
+                    + "recent|"
+                    + "currently|"
+                    + "years?|"
+                    + "months?|"
+                    + "improved|"
+                    + "worsened|"
+                    + "increased|"
+                    + "decreased|"
+                    + "normal|"
+                    + "abnormal|"
+                    + "high|"
+                    + "low|"
+                    + "elevated|"
+                    + "better|"
+                    + "worse"
+                    + ")\\b"
+    );
+
     private static final Pattern DISALLOWED_AI_WORDING = Pattern.compile(
             "(?i)\\b(?:"
                     + "first\\s+time|"
@@ -75,6 +102,155 @@ public class AiSummaryStatementParser {
                     + "could not find|"
                     + "no record of)"
     );
+
+    /**
+     * Parses the single-sentence AI overview (at most 1 statement), attaches authoritative citations
+     * deterministically in code (always {@code Patient/<id>} plus each active {@code Condition/<id>}
+     * whose name appears in the sentence), and runs the overview safety net marking the statement
+     * {@code verified = false} if it contains any number other than the patient's age (outside matched
+     * condition names), the patient's first name or surname, or any disallowed time/comparison word.
+     */
+    public List<SummaryStatement> parseOverview(String rawResponse, PatientContext.OverviewMetadata metadata) {
+        if (rawResponse == null || rawResponse.isBlank()) {
+            return List.of(SummaryStatement.fromAi(NOT_IN_RECORD, List.of(), true));
+        }
+
+        String[] lines = rawResponse.split("\\R+");
+        for (String rawLine : lines) {
+            String trimmedRaw = rawLine.trim();
+            if (trimmedRaw.isBlank() || MARKDOWN_HEADING_ONLY.matcher(trimmedRaw).matches()) {
+                continue;
+            }
+            String line = LEADING_BULLET.matcher(trimmedRaw).replaceFirst("").trim();
+            if (line.isBlank()) {
+                continue;
+            }
+
+            // Strip any bracketed citation tags the model might still emit; overview citations are attached by code
+            Matcher matcher = BRACKET_CITATION.matcher(line);
+            StringBuilder stripped = new StringBuilder();
+            boolean strippedAnyBracket = false;
+            while (matcher.find()) {
+                String content = matcher.group(1);
+                if (looksLikeCitationAttempt(content) || content.toLowerCase(Locale.ROOT).contains("record counts")) {
+                    matcher.appendReplacement(stripped, "");
+                    strippedAnyBracket = true;
+                } else {
+                    matcher.appendReplacement(stripped, Matcher.quoteReplacement(matcher.group(0)));
+                }
+            }
+            matcher.appendTail(stripped);
+
+            String statementText = cleanStatementText(stripped.toString(), strippedAnyBracket);
+            if (statementText.isBlank() || !HAS_ALPHANUMERIC.matcher(statementText).find()) {
+                continue;
+            }
+            if (isPreambleOrHeaderOnly(statementText)) {
+                continue;
+            }
+            if (NOT_IN_RECORD.equalsIgnoreCase(statementText.replaceAll("[.!?]+$", "").trim())) {
+                return List.of(SummaryStatement.fromAi(NOT_IN_RECORD, List.of(), true));
+            }
+
+            List<SourceReference> codeSources = new ArrayList<>();
+            List<String> matchedConditionNames = new ArrayList<>();
+            if (metadata != null) {
+                if (metadata.patientSource() != null) {
+                    codeSources.add(metadata.patientSource());
+                }
+                String lowerText = statementText.toLowerCase(Locale.ROOT);
+                for (PatientContext.ActiveConditionInfo cond : metadata.activeConditions()) {
+                    if (cond == null || cond.name() == null || cond.name().isBlank()) {
+                        continue;
+                    }
+                    String condName = cond.name().trim();
+                    if (lowerText.contains(condName.toLowerCase(Locale.ROOT))) {
+                        matchedConditionNames.add(condName);
+                        if (cond.sourceReference() != null && !codeSources.contains(cond.sourceReference())) {
+                            codeSources.add(cond.sourceReference());
+                        }
+                    }
+                }
+            }
+
+            boolean verified = isSafeOverviewStatement(statementText, metadata, matchedConditionNames);
+            return List.of(SummaryStatement.fromAi(statementText, codeSources, verified));
+        }
+
+        return List.of(SummaryStatement.fromAi(NOT_IN_RECORD, List.of(), true));
+    }
+
+    private boolean isSafeOverviewStatement(
+            String statementText,
+            PatientContext.OverviewMetadata metadata,
+            List<String> matchedConditionNames) {
+        if (statementText == null || statementText.isBlank()) {
+            return false;
+        }
+
+        // 1. Must NOT include the patient's first name or surname
+        if (metadata != null) {
+            if (containsNamePart(statementText, metadata.firstName())
+                    || containsNamePart(statementText, metadata.lastName())) {
+                return false;
+            }
+        }
+
+        // 2. Must NOT contain any number other than the patient's age
+        //    (numbers embedded inside verbatim active condition names such as "Type 2 diabetes mellitus"
+        //     or "Chronic kidney disease stage 3" are excluded before scanning for stray numbers)
+        String textForNumberCheck = statementText;
+        if (matchedConditionNames != null && !matchedConditionNames.isEmpty()) {
+            List<String> sortedByLength = new ArrayList<>(matchedConditionNames);
+            sortedByLength.sort((a, b) -> Integer.compare(b.length(), a.length()));
+            for (String condName : sortedByLength) {
+                textForNumberCheck = textForNumberCheck.replaceAll(
+                        "(?i)" + Pattern.quote(condName), " ");
+            }
+        }
+        String expectedAgeStr = (metadata != null && metadata.ageYears() != null)
+                ? String.valueOf(metadata.ageYears())
+                : null;
+        Matcher numMatcher = NUMBER_PATTERN.matcher(textForNumberCheck);
+        while (numMatcher.find()) {
+            String foundNum = numMatcher.group();
+            if (expectedAgeStr == null || !expectedAgeStr.equals(foundNum)) {
+                return false;
+            }
+        }
+
+        // 3. Must NOT contain any disallowed time or comparison word.
+        //    Mask only the exact "<age>-year-old" / "<age> years old" age phrase so "62-year-old" does not
+        //    false-positive on "year", while "in the past year" / "last year" still triggers verified=false.
+        String textForWordCheck = statementText;
+        if (expectedAgeStr != null) {
+            textForWordCheck = textForWordCheck.replaceAll(
+                    "(?i)\\b" + Pattern.quote(expectedAgeStr) + "[\\s-]+years?[\\s-]+old\\b",
+                    "AGE_EXPRESSION");
+        }
+        if (OVERVIEW_DISALLOWED_WORDING.matcher(textForWordCheck).find()) {
+            return false;
+        }
+
+        return true;
+    }
+
+    private boolean containsNamePart(String text, String name) {
+        if (name == null || name.isBlank()) {
+            return false;
+        }
+        String trimmed = name.trim();
+        if (Pattern.compile("(?i)\\b" + Pattern.quote(trimmed) + "\\b").matcher(text).find()) {
+            return true;
+        }
+        for (String token : trimmed.split("\\s+")) {
+            if (token.length() >= 2
+                    && Pattern.compile("(?i)\\b" + Pattern.quote(token) + "\\b").matcher(text).find()) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     public List<SummaryStatement> parse(String rawResponse, List<SourceReference> authoritativeSources) {
         return parse(rawResponse, authoritativeSources, 0);
