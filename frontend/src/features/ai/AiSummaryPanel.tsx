@@ -233,6 +233,14 @@ const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
   const busy = starting || pending;
   const allStatements = summaryData?.statements ?? [];
   const recordStatements = allStatements.filter((stmt) => stmt.origin === 'records');
+  const isLatestResultStatement = (stmt: { sources?: AiSourceReference[] }) =>
+    Boolean(
+      stmt.sources &&
+        stmt.sources.length > 0 &&
+        stmt.sources.every((s) => s.resourceType?.toLowerCase() === 'observation')
+    );
+  const generalRecordStatements = recordStatements.filter((stmt) => !isLatestResultStatement(stmt));
+  const latestResultStatements = recordStatements.filter(isLatestResultStatement);
   const aiStatements = allStatements.filter((stmt) => stmt.origin !== 'records');
 
   return (
@@ -349,29 +357,70 @@ const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
                 Direct clinical facts extracted from synced patient records.
               </Typography>
 
-              <Box component="ul" sx={{ pl: 2.5, my: 0 }}>
-                {recordStatements.map((stmt, idx) => (
-                  <Box component="li" key={`rec-${idx}`} sx={{ mb: 1.5, '&:last-child': { mb: 0 } }}>
-                    <Typography variant="body1" sx={{ lineHeight: 1.6, color: 'text.primary' }}>
-                      {stmt.text}
-                    </Typography>
-                    {stmt.sources && stmt.sources.length > 0 && (
-                      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 0.5 }}>
-                        {stmt.sources.map((src, sIdx) => (
-                          <Chip
-                            key={sIdx}
-                            label={formatSourceLabel(src)}
-                            size="small"
-                            color="primary"
-                            variant="outlined"
-                            sx={{ bgcolor: 'white', fontFamily: 'monospace', fontSize: '0.72rem' }}
-                          />
-                        ))}
+              {generalRecordStatements.length > 0 && (
+                <Box component="ul" sx={{ pl: 2.5, my: 0 }}>
+                  {generalRecordStatements.map((stmt, idx) => (
+                    <Box component="li" key={`rec-${idx}`} sx={{ mb: 1.5, '&:last-child': { mb: 0 } }}>
+                      <Typography variant="body1" sx={{ lineHeight: 1.6, color: 'text.primary' }}>
+                        {stmt.text}
+                      </Typography>
+                      {stmt.sources && stmt.sources.length > 0 && (
+                        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 0.5 }}>
+                          {stmt.sources.map((src, sIdx) => (
+                            <Chip
+                              key={sIdx}
+                              label={formatSourceLabel(src)}
+                              size="small"
+                              color="primary"
+                              variant="outlined"
+                              sx={{ bgcolor: 'white', fontFamily: 'monospace', fontSize: '0.72rem' }}
+                            />
+                          ))}
+                        </Box>
+                      )}
+                    </Box>
+                  ))}
+                </Box>
+              )}
+
+              {latestResultStatements.length > 0 && (
+                <Box
+                  data-testid="latest-results-group"
+                  sx={{
+                    mt: generalRecordStatements.length > 0 ? 2 : 0,
+                    pt: generalRecordStatements.length > 0 ? 2 : 0,
+                    borderTop: generalRecordStatements.length > 0 ? '1px solid' : 'none',
+                    borderColor: 'grey.200',
+                  }}
+                >
+                  <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1, color: 'text.primary' }}>
+                    Latest results
+                  </Typography>
+                  <Box component="ul" sx={{ pl: 2.5, my: 0 }}>
+                    {latestResultStatements.map((stmt, idx) => (
+                      <Box component="li" key={`res-${idx}`} sx={{ mb: 1.25, '&:last-child': { mb: 0 } }}>
+                        <Typography variant="body2" sx={{ lineHeight: 1.6, color: 'text.primary' }}>
+                          {stmt.text}
+                        </Typography>
+                        {stmt.sources && stmt.sources.length > 0 && (
+                          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.75, mt: 0.5 }}>
+                            {stmt.sources.map((src, sIdx) => (
+                              <Chip
+                                key={sIdx}
+                                label={formatSourceLabel(src)}
+                                size="small"
+                                color="primary"
+                                variant="outlined"
+                                sx={{ bgcolor: 'white', fontFamily: 'monospace', fontSize: '0.72rem' }}
+                              />
+                            ))}
+                          </Box>
+                        )}
                       </Box>
-                    )}
+                    ))}
                   </Box>
-                ))}
-              </Box>
+                </Box>
+              )}
             </Paper>
           )}
 

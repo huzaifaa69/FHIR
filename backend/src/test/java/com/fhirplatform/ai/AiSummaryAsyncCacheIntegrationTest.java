@@ -159,13 +159,15 @@ class AiSummaryAsyncCacheIntegrationTest {
 
         assertThat(readyPayload.get("status").asText()).isEqualTo("ready");
         JsonNode stmts = readyPayload.get("summary").get("statements");
-        assertThat(stmts.size()).isEqualTo(4); // 3 code-generated "records" statements + 1 "ai" statement
+        assertThat(stmts.size()).isEqualTo(5); // 4 code-generated "records" statements (incl. Latest results) + 1 "ai" statement
         assertThat(stmts.get(0).get("origin").asText()).isEqualTo("records");
         assertThat(stmts.get(0).get("text").asText()).isEqualTo("No allergy information recorded");
         assertThat(stmts.get(0).get("verified").asBoolean()).isTrue();
-        assertThat(stmts.get(3).get("origin").asText()).isEqualTo("ai");
-        assertThat(stmts.get(3).get("text").asText()).isEqualTo("Hemoglobin A1c is 7.4 %.");
-        assertThat(stmts.get(3).get("verified").asBoolean()).isTrue();
+        assertThat(stmts.get(3).get("origin").asText()).isEqualTo("records");
+        assertThat(stmts.get(3).get("text").asText()).isEqualTo("Hemoglobin A1c 7.4 % on 2026-10-01");
+        assertThat(stmts.get(4).get("origin").asText()).isEqualTo("ai");
+        assertThat(stmts.get(4).get("text").asText()).isEqualTo("Hemoglobin A1c is 7.4 %.");
+        assertThat(stmts.get(4).get("verified").asBoolean()).isTrue();
         for (JsonNode s : stmts) {
             assertThat(s.get("text").asText()).doesNotContain("|");
         }
@@ -185,8 +187,10 @@ class AiSummaryAsyncCacheIntegrationTest {
                 .andExpect(jsonPath("$.summary.generatedAt").isNotEmpty())
                 .andExpect(jsonPath("$.summary.statements[0].origin").value("records"))
                 .andExpect(jsonPath("$.summary.statements[0].text").value("No allergy information recorded"))
-                .andExpect(jsonPath("$.summary.statements[3].origin").value("ai"))
-                .andExpect(jsonPath("$.summary.statements[3].text").value("Hemoglobin A1c is 7.4 %."));
+                .andExpect(jsonPath("$.summary.statements[3].origin").value("records"))
+                .andExpect(jsonPath("$.summary.statements[3].text").value("Hemoglobin A1c 7.4 % on 2026-10-01"))
+                .andExpect(jsonPath("$.summary.statements[4].origin").value("ai"))
+                .andExpect(jsonPath("$.summary.statements[4].text").value("Hemoglobin A1c is 7.4 %."));
 
         verify(llmProvider, times(1)).generate(anyString());
     }
@@ -239,8 +243,11 @@ class AiSummaryAsyncCacheIntegrationTest {
 
         JsonNode updated = pollUntilTerminalStatus(patient.getId());
         assertThat(updated.get("status").asText()).isEqualTo("ready");
-        assertThat(updated.get("summary").get("statements").get(3).get("origin").asText()).isEqualTo("ai");
+        assertThat(updated.get("summary").get("statements").get(3).get("origin").asText()).isEqualTo("records");
         assertThat(updated.get("summary").get("statements").get(3).get("text").asText())
+                .isEqualTo("Hemoglobin A1c 6.9 % on 2026-12-01 (earlier: 7.4 on 2026-10-01)");
+        assertThat(updated.get("summary").get("statements").get(4).get("origin").asText()).isEqualTo("ai");
+        assertThat(updated.get("summary").get("statements").get(4).get("text").asText())
                 .isEqualTo("Latest Hemoglobin A1c is 6.9 %.");
         verify(llmProvider, times(2)).generate(anyString());
     }
@@ -308,8 +315,8 @@ class AiSummaryAsyncCacheIntegrationTest {
 
         JsonNode regenerated = pollUntilTerminalStatus(patient.getId());
         assertThat(regenerated.get("status").asText()).isEqualTo("ready");
-        assertThat(regenerated.get("summary").get("statements").get(3).get("origin").asText()).isEqualTo("ai");
-        assertThat(regenerated.get("summary").get("statements").get(3).get("text").asText())
+        assertThat(regenerated.get("summary").get("statements").get(4).get("origin").asText()).isEqualTo("ai");
+        assertThat(regenerated.get("summary").get("statements").get(4).get("text").asText())
                 .isEqualTo("Regenerated summary: Hemoglobin A1c 7.4 %.");
         verify(llmProvider, times(2)).generate(anyString());
     }

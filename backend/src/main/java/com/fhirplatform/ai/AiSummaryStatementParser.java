@@ -21,7 +21,7 @@ public class AiSummaryStatementParser {
 
     public static final String NOT_IN_RECORD = "Not in the record";
     public static final String NO_ALLERGY_INFO_RECORDED = "No allergy information recorded";
-    public static final int DEFAULT_MAX_AI_STATEMENTS = 4;
+    public static final int DEFAULT_MAX_AI_STATEMENTS = 2;
     public static final String RECORD_COUNTS_TYPE = "System";
     public static final String RECORD_COUNTS_ID = "RECORD COUNTS";
     public static final SourceReference RECORD_COUNTS_SOURCE =
@@ -166,11 +166,21 @@ public class AiSummaryStatementParser {
             previous = result;
             result = result
                     .replaceAll("\\s{2,}", " ")
+                    // Remove empty parentheses left behind by stripped citations, e.g. "()" or "( , )"
+                    .replaceAll("\\(\\s*[,;:\\s]*\\)", "")
+                    // Remove spaces immediately inside parentheses/brackets: "( text )" -> "(text)"
+                    .replaceAll("([(\\[])\\s+", "$1")
+                    .replaceAll("\\s+([)\\]])", "$1")
+                    // Remove dangling punctuation or conjunctions right before a closing parenthesis
+                    .replaceAll("(?i)[,;\\s]+\\b(?:and|or)\\s*\\)", ")")
+                    .replaceAll("[,;:]+\\s*([)\\]])", "$1")
+                    // Remove space before punctuation (".", ",", ";", ":", "!", "?")
                     .replaceAll("\\s+([.,;:!?])", "$1")
-                    // Collapse repeated commas/semicolons/colons left behind by stripped citations (e.g. ",,,")
+                    // Collapse repeated commas/semicolons/colons/periods left behind by stripped citations
                     .replaceAll(",(?:\\s*,)+", ",")
                     .replaceAll(";(?:\\s*;)+", ";")
                     .replaceAll(":(?:\\s*:)+", ":")
+                    .replaceAll("\\.{2,}", ".")
                     // Remove commas/semicolons/colons directly before terminal punctuation (e.g. ",." or ":." -> ".")
                     .replaceAll("[,;:]+\\s*([.!?])", "$1")
                     // Remove trailing commas/semicolons (and trailing colon left after citation stripping)

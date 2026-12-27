@@ -257,27 +257,54 @@ class AiSummaryStatementParserTest {
     }
 
     @Test
-    void setsAiOriginCapsAtMaxStatementsAndRemovesPipes() {
+    void setsAiOriginCapsAtMaxTwoStatementsAndRemovesPipes() {
         SourceReference obs1 = new SourceReference("Observation", "obs-1", "2026-11-12");
         SourceReference enc1 = new SourceReference("Encounter", "enc-1", "2026-11-12");
         List<SourceReference> allowed = List.of(obs1, enc1);
 
         String raw = """
                 - Four outpatient visits recorded | latest visit on 2026-11-12 [RECORD COUNTS] [Encounter/enc-1 | 2026-11-12].
-                - Creatinine 1.82 mg/dL on 2026-11-12 [Observation/obs-1 | 2026-11-12].
-                - Fasting glucose 146 mg/dL on 2026-11-12 [Observation/obs-1 | 2026-11-12].
-                - Blood pressure 138/84 mmHg on 2026-11-12 [Observation/obs-1 | 2026-11-12].
-                - Fifth extra statement that must be dropped [Observation/obs-1 | 2026-11-12].
-                - Sixth extra statement that must be dropped [Observation/obs-1 | 2026-11-12].
+                - New values were recorded for Serum Creatinine since the previous visit [Observation/obs-1 | 2026-11-12].
+                - Third extra statement that must be dropped [Observation/obs-1 | 2026-11-12].
+                - Fourth extra statement that must be dropped [Observation/obs-1 | 2026-11-12].
                 """;
 
         List<SummaryStatement> result = parser.parse(raw, allowed, AiSummaryStatementParser.DEFAULT_MAX_AI_STATEMENTS);
 
-        assertThat(result).hasSize(4);
+        assertThat(AiSummaryStatementParser.DEFAULT_MAX_AI_STATEMENTS).isEqualTo(2);
+        assertThat(result).hasSize(2);
         assertThat(result).allSatisfy(s -> {
             assertThat(s.origin()).isEqualTo(SummaryStatement.ORIGIN_AI);
             assertThat(s.text()).doesNotContain("|");
         });
         assertThat(result.get(0).text()).isEqualTo("Four outpatient visits recorded, latest visit on 2026-11-12.");
+        assertThat(result.get(1).text()).isEqualTo("New values were recorded for Serum Creatinine since the previous visit.");
+    }
+
+    @Test
+    void cleansSpaceBeforeClosingParenthesisPeriodAndSimilarPunctuationArtifacts() {
+        SourceReference egfr1 = new SourceReference("Observation", "egfr-1", "2025-11-08");
+        SourceReference egfr2 = new SourceReference("Observation", "egfr-2", "2026-05-16");
+        SourceReference egfr3 = new SourceReference("Observation", "egfr-3", "2026-11-12");
+        SourceReference enc1 = new SourceReference("Encounter", "enc-1", "2026-11-12");
+        List<SourceReference> allowed = List.of(egfr1, egfr2, egfr3, enc1);
+
+        String raw = """
+                - eGFR 38 mL/min on 2026-11-12 (earlier: 42 on 2026-05-16, 44 on 2025-11-08 ). [Observation/egfr-3]
+                - eGFR 38 mL/min on 2026-11-12 [Observation/egfr-3] (earlier: 42 on 2026-05-16 [Observation/egfr-2], 44 on 2025-11-08 [Observation/egfr-1]).
+                - Value ( 42 on 2026-05-16, ) . [Observation/egfr-2].
+                - Outpatient visit logged ([Encounter/enc-1]).
+                """;
+
+        List<SummaryStatement> result = parser.parse(raw, allowed);
+
+        assertThat(result).hasSize(4);
+        assertThat(result.get(0).text())
+                .isEqualTo("eGFR 38 mL/min on 2026-11-12 (earlier: 42 on 2026-05-16, 44 on 2025-11-08).");
+        assertThat(result.get(1).text())
+                .isEqualTo("eGFR 38 mL/min on 2026-11-12 (earlier: 42 on 2026-05-16, 44 on 2025-11-08).");
+        assertThat(result.get(1).sources()).containsExactly(egfr3, egfr2, egfr1);
+        assertThat(result.get(2).text()).isEqualTo("Value (42 on 2026-05-16).");
+        assertThat(result.get(3).text()).isEqualTo("Outpatient visit logged.");
     }
 }

@@ -198,12 +198,14 @@ class PatientContextBuilderTest {
         assertThat(prompt).contains("  * Do you feel physically and emotionally safe where you currently live [PRAPARE]: Yes\n");
         assertThat(prompt).contains("  * Are you a refugee: No\n");
 
-        // Short overview instructions: max 4 statements, no pipes, no Field: value lists, no interpretation, no repeating records block
-        assertThat(prompt).contains("Write at most 4 statements in total in plain natural sentences");
+        // Short overview instructions: max 2 statements, no result value listings, no pipes, no interpretation
+        assertThat(prompt).contains("Write at most 2 statements in total in plain natural sentences");
         assertThat(prompt).contains("Do NOT use \"|\" characters, \"Field: value\" lists");
-        assertThat(prompt).contains("Do NOT repeat allergies, conditions, or medications");
-        assertThat(prompt).contains("Creatinine 1.82 mg/dL on 2026-11-12 (earlier: 1.65 on 2026-05-16, 1.52 on 2025-11-08)");
-        assertThat(prompt).contains("Never describe a value as normal, abnormal, high, low, elevated, improved, or worsened.");
+        assertThat(prompt).contains("Do NOT repeat allergies, conditions, medications, or individual numeric result listings.");
+        assertThat(prompt).contains("one sentence about recent visits using the exact numbers from RECORD COUNTS and the date of the latest visit");
+        assertThat(prompt).contains("which tests had a new value since the previous visit");
+        assertThat(prompt).contains("without saying whether values are better or worse");
+        assertThat(prompt).contains("Never describe any value as normal, abnormal, high, low, elevated, better, worse, improved, or worsened.");
         assertThat(prompt).contains("Copy yes/no answers exactly. If the record says 'No' do not write that the event happened.");
         assertThat(prompt).contains("[RECORD COUNTS]");
     }
@@ -380,5 +382,57 @@ class PatientContextBuilderTest {
         // Single measurements and surveys must not appear in repeated numeric tests
         assertThat(trendBlock).doesNotContain("Body Weight");
         assertThat(trendBlock).doesNotContain("PRAPARE");
+    }
+
+    @Test
+    void buildsCodeGeneratedLatestResultsForEveryNumericTestSortedByNameWithUpToTwoEarlierValues() {
+        Patient patient = new Patient("opd-patient-5", "Venkateshwarlu", "Bollam", LocalDate.of(1961, 11, 3), "male");
+
+        List<Observation> observations = List.of(
+                new Observation("cr-1", patient, null, "final", "laboratory", "2160-0", "Serum Creatinine", "1.55", "mg/dL", Instant.parse("2025-05-12T09:05:00Z")),
+                new Observation("cr-2", patient, null, "final", "laboratory", "2160-0", "Serum Creatinine", "1.68", "mg/dL", Instant.parse("2025-11-08T09:35:00Z")),
+                new Observation("cr-3", patient, null, "final", "laboratory", "2160-0", "Serum Creatinine", "1.74", "mg/dL", Instant.parse("2026-05-16T09:20:00Z")),
+                new Observation("cr-4", patient, null, "final", "laboratory", "2160-0", "Serum Creatinine", "1.82", "mg/dL", Instant.parse("2026-11-12T09:05:00Z")),
+                new Observation("hba1c-1", patient, null, "final", "laboratory", "4548-4", "Hemoglobin A1c", "7.6", "%", Instant.parse("2026-11-12T09:05:00Z")),
+                new Observation("bp-1", patient, null, "final", "vital-signs", "85354-9", "Blood pressure", "146/90", "mmHg", Instant.parse("2026-05-16T09:20:00Z")),
+                new Observation("bp-2", patient, null, "final", "vital-signs", "85354-9", "Blood pressure", "138/84", "mmHg", Instant.parse("2026-11-12T09:05:00Z")),
+                new Observation("wt-1", patient, null, "final", "vital-signs", "29463-7", "Body Weight", "71.0", "kg", Instant.parse("2026-11-12T09:05:00Z")),
+                new Observation("surv-1", patient, null, "final", "survey", "93025-5", "PRAPARE", "Stress: Low", null, Instant.parse("2026-11-12T09:05:00Z")),
+                new Observation("text-1", patient, null, "final", "exam", "1234", "General appearance", "Alert and oriented", null, Instant.parse("2026-11-12T09:05:00Z"))
+        );
+
+        PatientContext context = builder.buildContext(patient, observations, List.of(), List.of(), null);
+        List<SummaryStatement> latestResults = context.recordFacts().stream()
+                .filter(s -> !s.sources().isEmpty() && s.sources().stream().allMatch(src -> "Observation".equals(src.resourceType())))
+                .toList();
+
+        assertThat(latestResults).hasSize(4);
+        assertThat(latestResults).allSatisfy(s -> {
+            assertThat(s.origin()).isEqualTo(SummaryStatement.ORIGIN_RECORDS);
+            assertThat(s.verified()).isTrue();
+            assertThat(s.text()).doesNotContain("|");
+            assertThat(s.text().toLowerCase()).doesNotContain("normal", "high", "low", "abnormal", "elevated");
+        });
+
+        // Sorted alphabetically by test name
+        assertThat(latestResults.get(0).text())
+                .isEqualTo("Blood pressure 138/84 mmHg on 2026-11-12 (earlier: 146/90 on 2026-05-16)");
+        assertThat(latestResults.get(0).sources()).extracting(PatientContext.SourceReference::resourceId)
+                .containsExactly("bp-2", "bp-1");
+
+        assertThat(latestResults.get(1).text())
+                .isEqualTo("Body Weight 71.0 kg on 2026-11-12");
+        assertThat(latestResults.get(1).sources()).extracting(PatientContext.SourceReference::resourceId)
+                .containsExactly("wt-1");
+
+        assertThat(latestResults.get(2).text())
+                .isEqualTo("Hemoglobin A1c 7.6 % on 2026-11-12");
+        assertThat(latestResults.get(2).sources()).extracting(PatientContext.SourceReference::resourceId)
+                .containsExactly("hba1c-1");
+
+        assertThat(latestResults.get(3).text())
+                .isEqualTo("Serum Creatinine 1.82 mg/dL on 2026-11-12 (earlier: 1.74 on 2026-05-16, 1.68 on 2025-11-08)");
+        assertThat(latestResults.get(3).sources()).extracting(PatientContext.SourceReference::resourceId)
+                .containsExactly("cr-4", "cr-3", "cr-2");
     }
 }

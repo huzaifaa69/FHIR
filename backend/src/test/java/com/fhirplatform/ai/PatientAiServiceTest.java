@@ -132,7 +132,7 @@ class PatientAiServiceTest {
     }
 
     @Test
-    void combinesCodeGeneratedRecordsFactsFirstWithMaxFourAiStatementsAndNoPipes() {
+    void combinesCodeGeneratedRecordsFactsIncludingLatestResultsWithMaxTwoAiStatementsAndNoPipes() {
         PatientAiService realContextService = new PatientAiService(
                 patientRepository,
                 clinicalService,
@@ -171,11 +171,9 @@ class PatientAiServiceTest {
 
         String rawLlm = """
                 - One outpatient visit recorded | latest visit on 2026-11-12 [RECORD COUNTS] [Encounter/e-1 | 2026-11-12].
-                - Serum Creatinine 1.82 mg/dL on 2026-11-12 [Observation/o-1 | 2026-11-12].
                 - Uncited extra impression from model.
-                - Fourth statement [Observation/o-1 | 2026-11-12].
-                - Fifth statement should be truncated [Observation/o-1 | 2026-11-12].
-                - Sixth statement should be truncated [Observation/o-1 | 2026-11-12].
+                - Third statement should be truncated [Observation/o-1 | 2026-11-12].
+                - Fourth statement should be truncated [Observation/o-1 | 2026-11-12].
                 """;
         when(llmProvider.generate(anyString())).thenReturn(new LlmGenerationResult(rawLlm, 900, 120, 1500L, 8192));
 
@@ -189,19 +187,21 @@ class PatientAiServiceTest {
                 .filter(s -> SummaryStatement.ORIGIN_AI.equals(s.origin()))
                 .toList();
 
-        assertThat(recordStmts).hasSize(3);
+        assertThat(recordStmts).hasSize(4);
         assertThat(recordStmts.get(0).text()).isEqualTo("No allergy information recorded");
         assertThat(recordStmts.get(0).verified()).isTrue();
         assertThat(recordStmts.get(2).text()).startsWith("Active medications (6): ");
         assertThat(recordStmts.get(2).text()).contains("Drug A 5 mg OD", "Drug B 10 mg 1-0-1 after food", "Drug F 500 mg BD");
         assertThat(recordStmts.get(2).sources()).hasSize(6);
+        assertThat(recordStmts.get(3).text()).isEqualTo("Serum Creatinine 1.82 mg/dL on 2026-11-12");
+        assertThat(recordStmts.get(3).sources()).extracting(SourceReference::resourceId).containsExactly("o-1");
 
-        assertThat(aiStmts).hasSize(4);
+        assertThat(aiStmts).hasSize(2);
         assertThat(aiStmts.get(0).verified()).isTrue();
-        assertThat(aiStmts.get(2).verified()).isFalse(); // uncited statement remains unverified
+        assertThat(aiStmts.get(1).verified()).isFalse(); // uncited statement remains unverified
 
         // Records statements always precede AI statements and no statement contains "|"
-        assertThat(response.getStatements().subList(0, 3)).isEqualTo(recordStmts);
+        assertThat(response.getStatements().subList(0, 4)).isEqualTo(recordStmts);
         assertThat(response.getStatements()).allSatisfy(s -> assertThat(s.text()).doesNotContain("|"));
     }
 }

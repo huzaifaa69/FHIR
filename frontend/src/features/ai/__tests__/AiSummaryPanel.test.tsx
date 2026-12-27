@@ -249,6 +249,16 @@ describe('AiSummaryPanel', () => {
               origin: 'records',
             },
             {
+              text: 'Serum Creatinine 1.82 mg/dL on 2026-11-12 (earlier: 1.74 on 2026-05-16, 1.68 on 2025-11-08)',
+              sources: [
+                { resourceType: 'Observation', resourceId: 'opd5-obs-cr-4', date: '2026-11-12' },
+                { resourceType: 'Observation', resourceId: 'opd5-obs-cr-3', date: '2026-05-16' },
+                { resourceType: 'Observation', resourceId: 'opd5-obs-cr-2', date: '2025-11-08' },
+              ],
+              verified: true,
+              origin: 'records',
+            },
+            {
               text: 'Four outpatient visits recorded with latest visit on 2026-11-12.',
               sources: [
                 { resourceType: 'System', resourceId: 'RECORD COUNTS' },
@@ -280,16 +290,25 @@ describe('AiSummaryPanel', () => {
     render(<AiSummaryPanel patientId={mockPatientId} />);
 
     const recordsBlock = await screen.findByTestId('records-facts-section');
+    const latestResultsGroup = await screen.findByTestId('latest-results-group');
     const aiBlock = await screen.findByTestId('ai-overview-section');
 
-    // "From the records" must appear BEFORE "AI overview"
+    // "From the records" (including Latest results) must appear BEFORE "AI overview"
     expect(recordsBlock.compareDocumentPosition(aiBlock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(recordsBlock.contains(latestResultsGroup)).toBe(true);
 
-    // "From the records" shows code-generated facts and chips, with NO AI label or disclaimer
+    // "From the records" shows code-generated facts, Latest results sub-group, and chips, with NO AI label or disclaimer
     expect(within(recordsBlock).getByText('From the records')).toBeInTheDocument();
     expect(within(recordsBlock).getByText(/Allergy to Penicillin/i)).toBeInTheDocument();
     expect(within(recordsBlock).getByText(/Active medications \(2\): Metformin 500 mg 1-0-1 after food; Telmisartan 40 mg OD/)).toBeInTheDocument();
     expect(within(recordsBlock).getByText('AllergyIntolerance/opd1-alg-1 (2025-01-15)')).toBeInTheDocument();
+    expect(within(latestResultsGroup).getByText('Latest results')).toBeInTheDocument();
+    expect(
+      within(latestResultsGroup).getByText(
+        'Serum Creatinine 1.82 mg/dL on 2026-11-12 (earlier: 1.74 on 2026-05-16, 1.68 on 2025-11-08)'
+      )
+    ).toBeInTheDocument();
+    expect(within(latestResultsGroup).getByText('Observation/opd5-obs-cr-4 (2026-11-12)')).toBeInTheDocument();
     expect(within(recordsBlock).queryByText(/\bAI\b/i)).not.toBeInTheDocument();
 
     // "AI overview" contains disclaimer, AI statements, citation chips, Unverified badge, and feedback buttons
