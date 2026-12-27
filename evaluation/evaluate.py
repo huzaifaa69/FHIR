@@ -214,6 +214,26 @@ def format_appointment_record(a: dict[str, Any]) -> str:
     )
 
 
+def format_condition_record(c: dict[str, Any]) -> str:
+    return (
+        f"Condition/{clean_one_line(c.get('fhirId'))}: "
+        f"{clean_one_line(c.get('display'))} "
+        f"(code={clean_one_line(c.get('code'))}, clinicalStatus={clean_one_line(c.get('clinicalStatus'))}, "
+        f"verificationStatus={clean_one_line(c.get('verificationStatus'))}) | "
+        f"Onset={clean_one_line(c.get('onsetDate'))} | Recorded={clean_one_line(c.get('recordedDate'))}"
+    )
+
+
+def format_allergy_record(a: dict[str, Any]) -> str:
+    return (
+        f"AllergyIntolerance/{clean_one_line(a.get('fhirId'))}: "
+        f"{clean_one_line(a.get('substanceDisplay'))} "
+        f"(code={clean_one_line(a.get('substanceCode'))}, status={clean_one_line(a.get('clinicalStatus'))}, "
+        f"criticality={clean_one_line(a.get('criticality'))}) | "
+        f"Reaction={clean_one_line(a.get('reactionText'))} | Recorded={clean_one_line(a.get('recordedDate'))}"
+    )
+
+
 def build_source_record_index(client: ApiClient, patient: dict[str, Any]) -> dict[tuple[str, str], str]:
     """Pull all database records for one patient and index them by (type_lower, fhir_id)."""
     pid = patient["id"]
@@ -222,27 +242,60 @@ def build_source_record_index(client: ApiClient, patient: dict[str, Any]) -> dic
     if patient.get("fhirId"):
         index[("patient", str(patient["fhirId"]))] = format_patient_record(patient)
 
-    for obs in client.request_json("GET", f"/api/patients/{pid}/clinical/observations") or []:
+    observations = client.request_json("GET", f"/api/patients/{pid}/clinical/observations") or []
+    for obs in observations:
         fid = obs.get("fhirId")
         if fid is not None:
             index[("observation", str(fid))] = format_observation_record(obs)
 
-    for enc in client.request_json("GET", f"/api/patients/{pid}/clinical/encounters") or []:
+    encounters = client.request_json("GET", f"/api/patients/{pid}/clinical/encounters") or []
+    for enc in encounters:
         fid = enc.get("fhirId")
         if fid is not None:
             index[("encounter", str(fid))] = format_encounter_record(enc)
 
-    for med in client.request_json("GET", f"/api/patients/{pid}/clinical/medications") or []:
+    medications = client.request_json("GET", f"/api/patients/{pid}/clinical/medications") or []
+    for med in medications:
         fid = med.get("fhirId")
         if fid is not None:
             formatted = format_medication_record(med)
             index[("medicationrequest", str(fid))] = formatted
             index[("medication", str(fid))] = formatted
 
-    for appt in client.request_json("GET", f"/api/patients/{pid}/clinical/appointments") or []:
+    appointments = client.request_json("GET", f"/api/patients/{pid}/clinical/appointments") or []
+    for appt in appointments:
         fid = appt.get("fhirId")
         if fid is not None:
             index[("appointment", str(fid))] = format_appointment_record(appt)
+
+    conditions = client.request_json("GET", f"/api/patients/{pid}/clinical/conditions") or []
+    for cond in conditions:
+        fid = cond.get("fhirId")
+        if fid is not None:
+            index[("condition", str(fid))] = format_condition_record(cond)
+
+    allergies = client.request_json("GET", f"/api/patients/{pid}/clinical/allergies") or []
+    for alg in allergies:
+        fid = alg.get("fhirId")
+        if fid is not None:
+            index[("allergyintolerance", str(fid))] = format_allergy_record(alg)
+            index[("allergy", str(fid))] = format_allergy_record(alg)
+
+    active_conds = sum(
+        1 for c in conditions if not c.get("clinicalStatus") or str(c.get("clinicalStatus")).lower() == "active"
+    )
+    active_algs = sum(
+        1 for a in allergies if not a.get("clinicalStatus") or str(a.get("clinicalStatus")).lower() == "active"
+    )
+    active_meds = sum(
+        1 for m in medications if not m.get("status") or str(m.get("status")).lower() == "active"
+    )
+    index[("system", "RECORD COUNTS")] = (
+        f"System/RECORD COUNTS: Encounters={len(encounters)} | Observations={len(observations)} | "
+        f"ActiveMedications={active_meds} (total={len(medications)}) | "
+        f"ActiveConditions={active_conds} (total={len(conditions)}) | "
+        f"ActiveAllergies={active_algs} (total={len(allergies)})"
+    )
 
     return index
 
@@ -335,7 +388,12 @@ def main() -> int:
     parser.add_argument("--base-url", default="http://localhost:8080", help="Backend base URL")
     parser.add_argument("--email", default="provider@demo.com", help="Demo provider email")
     parser.add_argument("--password", default="Demo123!", help="Demo provider password")
-    parser.add_argument("--limit", type=int, default=20, help="Max patients to evaluate (0 = all)")
+    parser.add_argument(
+        "--patients",
+        default="",
+        help="Optional comma-separated list of FHIR patient IDs to evaluate in order (e.g. opd-patient-1,opd-patient-2)",
+    )
+    parser.add_argument("--limit", type=int, default=20, help="Max patients to evaluate when --patients is omitted (0 = all)")
     parser.add_argument("--runs", type=int, default=2, help="Summary runs per patient (default: 2)")
     parser.add_argument("--question", default="", help="Optional custom question passed to AI summary")
     parser.add_argument("--timeout", type=int, default=660, help="Per-request HTTP timeout in seconds (default: 660)")
@@ -380,16 +438,30 @@ def main() -> int:
     print(f"Authenticated (roles={roles}). Fetching assigned patients...", flush=True)
 
     page = client.request_json("GET", "/api/patients?page=0&size=100", timeout=30)
-    patients = sorted(
-        page.get("content", []),
-        key=lambda p: (
-            (p.get("lastName") or "").lower(),
-            (p.get("firstName") or "").lower(),
-            str(p.get("fhirId") or ""),
-        ),
-    )
-    if args.limit > 0:
-        patients = patients[: args.limit]
+    raw_patients = page.get("content", [])
+
+    if args.patients.strip():
+        requested_fhir_ids = [fid.strip() for fid in args.patients.split(",") if fid.strip()]
+        by_fhir_id = {str(p.get("fhirId") or ""): p for p in raw_patients}
+        missing = [fid for fid in requested_fhir_ids if fid not in by_fhir_id]
+        if missing:
+            print(
+                f"ERROR: Requested FHIR patient ID(s) not found for {args.email}: {', '.join(missing)}",
+                file=sys.stderr,
+            )
+            return 1
+        patients = [by_fhir_id[fid] for fid in requested_fhir_ids]
+    else:
+        patients = sorted(
+            raw_patients,
+            key=lambda p: (
+                (p.get("lastName") or "").lower(),
+                (p.get("firstName") or "").lower(),
+                str(p.get("fhirId") or ""),
+            ),
+        )
+        if args.limit > 0:
+            patients = patients[: args.limit]
 
     if not patients:
         print("ERROR: No patients available for this user. Sync and assign patients first.", file=sys.stderr)
@@ -416,17 +488,23 @@ def main() -> int:
 
     results_fieldnames = [
         "patient_id",
+        "fhir_id",
         "run_number",
+        "origin",
         "statement_text",
         "cited_sources",
         "verified",
         "cited_source_records",
+        "duration_seconds",
+        "prompt_eval_count",
+        "prompt_truncated",
         "correct (Y/N)",
         "citation_right (Y/N)",
         "invented (Y/N)",
     ]
     summary_fieldnames = [
         "patient_id",
+        "fhir_id",
         "patient_name",
         "total_statements",
         "run1_statements",
@@ -435,6 +513,9 @@ def main() -> int:
         "unverified_count",
         "not_in_record_count",
         "run1_run2_word_overlap",
+        "duration_seconds",
+        "prompt_eval_count",
+        "prompt_truncated",
         "run1_duration_seconds",
         "run2_duration_seconds",
         "run1_prompt_eval_count",
@@ -463,6 +544,7 @@ def main() -> int:
 
         for idx, patient in enumerate(patients, start=1):
             pid = patient["id"]
+            fhir_id = clean_one_line(patient.get("fhirId"))
             pname = f"{clean_one_line(patient.get('lastName'))}, {clean_one_line(patient.get('firstName'))}".strip(", ")
             if pid in completed_ids or pname in completed_names:
                 continue
@@ -507,6 +589,7 @@ def main() -> int:
 
                 for stmt in statements:
                     text = clean_one_line(stmt.get("text"))
+                    origin = clean_one_line(stmt.get("origin")) or "ai"
                     verified = bool(stmt.get("verified"))
                     sources = stmt.get("sources") or []
                     cited_str, records_str = lookup_source_texts(sources, record_index)
@@ -523,11 +606,16 @@ def main() -> int:
                     patient_result_rows.append(
                         {
                             "patient_id": pid,
+                            "fhir_id": fhir_id,
                             "run_number": run_num,
+                            "origin": origin,
                             "statement_text": text,
                             "cited_sources": cited_str,
                             "verified": "true" if verified else "false",
                             "cited_source_records": records_str,
+                            "duration_seconds": audit_metrics["duration_seconds"],
+                            "prompt_eval_count": audit_metrics["prompt_eval_count"],
+                            "prompt_truncated": audit_metrics["prompt_truncated"],
                             "correct (Y/N)": "",
                             "citation_right (Y/N)": "",
                             "invented (Y/N)": "",
@@ -553,10 +641,18 @@ def main() -> int:
             r1_m = run_audit.get(1, {"duration_seconds": "", "prompt_eval_count": "", "prompt_truncated": ""})
             r2_m = run_audit.get(2, {"duration_seconds": "", "prompt_eval_count": "", "prompt_truncated": ""})
 
+            dur_vals = [float(run_audit[k]["duration_seconds"]) for k in run_audit if run_audit[k].get("duration_seconds")]
+            mean_dur_str = f"{(sum(dur_vals) / len(dur_vals)):.2f}" if dur_vals else ""
+            tok_vals = [int(run_audit[k]["prompt_eval_count"]) for k in run_audit if run_audit[k].get("prompt_eval_count")]
+            mean_tok_str = str(round(sum(tok_vals) / len(tok_vals))) if tok_vals else ""
+            trunc_vals = [run_audit[k]["prompt_truncated"] for k in run_audit if run_audit[k].get("prompt_truncated")]
+            any_trunc_str = "true" if "true" in trunc_vals else ("false" if trunc_vals else "")
+
             res_writer.writerows(patient_result_rows)
             sum_writer.writerow(
                 {
                     "patient_id": pid,
+                    "fhir_id": fhir_id,
                     "patient_name": pname,
                     "total_statements": p_total,
                     "run1_statements": len(run_texts.get(1, [])),
@@ -565,6 +661,9 @@ def main() -> int:
                     "unverified_count": p_unverified,
                     "not_in_record_count": p_not_in_record,
                     "run1_run2_word_overlap": f"{overlap:.4f}",
+                    "duration_seconds": mean_dur_str,
+                    "prompt_eval_count": mean_tok_str,
+                    "prompt_truncated": any_trunc_str,
                     "run1_duration_seconds": r1_m["duration_seconds"],
                     "run2_duration_seconds": r2_m["duration_seconds"],
                     "run1_prompt_eval_count": r1_m["prompt_eval_count"],
