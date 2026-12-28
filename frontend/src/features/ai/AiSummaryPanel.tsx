@@ -38,7 +38,16 @@ interface AiSummaryPanelProps {
 const DEFAULT_DISCLAIMER = 'AI-generated summary. Verify against the source records.';
 const QUESTION_SCOPE_NOTE =
   'Answers use the most recent records plus all readings of any test named in the question.';
+const BARE_YES_NO_NOTE = 'The AI gave this answer without a source - check the records';
+const LABEL_CODE_ROUTED = 'Looked up from the records';
+const LABEL_WRITTEN_BY_AI = 'Written by the AI (check the sources)';
 const POLL_INTERVAL_MS = 3000;
+
+function isCodeRoutedAnswer(generatedBy?: string): boolean {
+  if (!generatedBy) return false;
+  const lower = generatedBy.toLowerCase();
+  return lower.includes('code-routed') || lower.startsWith('records lookup');
+}
 
 export const EXAMPLE_QUESTIONS = [
   'What is the latest HbA1c and earlier values?',
@@ -118,7 +127,11 @@ function renderAnswerStatements(statements: AiSummaryStatement[], fallbackSummar
     <Box component="ul" sx={{ pl: 2.5, mt: 0, mb: 2 }}>
       {statements.map((stmt, idx) => {
         const isNotInRecord = stmt.text === 'Not in the record';
-        const isUnverified = !isNotInRecord && stmt.verified === false;
+        const isBareYesNo =
+          (!stmt.sources || stmt.sources.length === 0) &&
+          /^(?:yes|no)[.!?]*$/i.test(stmt.text.trim());
+        const isUnverified = !isNotInRecord && (stmt.verified === false || isBareYesNo);
+        const warningNote = stmt.note || (isBareYesNo ? BARE_YES_NO_NOTE : undefined);
 
         return (
           <Box
@@ -163,6 +176,15 @@ function renderAnswerStatements(statements: AiSummaryStatement[], fallbackSummar
                 </Tooltip>
               )}
             </Box>
+            {warningNote && (
+              <Typography
+                variant="caption"
+                data-testid="statement-warning-note"
+                sx={{ display: 'block', mt: 0.5, color: 'warning.dark', fontWeight: 500 }}
+              >
+                {warningNote}
+              </Typography>
+            )}
             {renderSourceChips(stmt.sources)}
           </Box>
         );
@@ -782,11 +804,43 @@ const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
               records only — does not diagnose or suggest treatment.
             </Alert>
 
-            {submittedQuestion && (
-              <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1.5, color: 'text.primary' }}>
-                Question: {submittedQuestion}
-              </Typography>
-            )}
+            <Box
+              sx={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 1,
+                mb: 1.5,
+              }}
+            >
+              {submittedQuestion ? (
+                <Typography variant="subtitle2" sx={{ fontWeight: 600, color: 'text.primary' }}>
+                  Question: {submittedQuestion}
+                </Typography>
+              ) : (
+                <span />
+              )}
+              <Chip
+                data-testid="answer-origin-label"
+                icon={
+                  isCodeRoutedAnswer(answerData.generatedBy) ? (
+                    <ClipboardList size={14} />
+                  ) : (
+                    <Bot size={14} />
+                  )
+                }
+                label={
+                  isCodeRoutedAnswer(answerData.generatedBy)
+                    ? LABEL_CODE_ROUTED
+                    : LABEL_WRITTEN_BY_AI
+                }
+                size="small"
+                color={isCodeRoutedAnswer(answerData.generatedBy) ? 'success' : 'warning'}
+                variant="outlined"
+                sx={{ bgcolor: 'white', fontWeight: 600, fontSize: '0.75rem' }}
+              />
+            </Box>
 
             {renderAnswerStatements(answerStatements, answerData.summary)}
 

@@ -14,18 +14,27 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Deterministically answers straightforward clinical lookup questions directly from
+ * Deterministically answers structured clinical lookup questions directly from
  * the synced database before any LLM call is made, returning plain-language statements
  * with authoritative FHIR source references and {@code verified = true}.
  *
- * <p>For medication-class questions (blood thinners, antibiotics, steroids, painkillers, etc.),
- * this router NEVER answers yes or no; it returns the full active medication list together with
- * a clear disclaimer stating that the app cannot determine drug classes.
+ * <p>Handled directly in code:
+ * <ul>
+ *   <li>Allergies</li>
+ *   <li>Medication-class questions (full active medication list + disclaimer; never yes/no)</li>
+ *   <li>Specific medication questions ("taking X?", "on X?", "prescribed X?", "any X?")</li>
+ *   <li>Named lab/vital test lookups ("latest X", "last X", "X readings", "X history", "X trend", "all X", "what is ... X")</li>
+ *   <li>General active medications, active conditions/diagnoses, and visit count/date lookups</li>
+ * </ul>
  */
 @Component
 public class ClinicalQuestionRouter {
@@ -70,6 +79,50 @@ public class ClinicalQuestionRouter {
                     + ")\\b"
     );
 
+    // Specific medication query patterns: "Is the patient taking X?", "on X?", "prescribed X?", "any X?"
+    private static final Pattern SPECIFIC_MED_VERB_PATTERN = Pattern.compile(
+            "(?i)\\b(?:taking|takes?|prescribed|using)\\s+(.+)"
+    );
+    private static final Pattern SPECIFIC_MED_ON_PATTERN = Pattern.compile(
+            "(?i)^(?:(?:is|are|was|were|has|have|does|did)\\s+)?(?:(?:the\\s+)?patient|he|she|they)?\\s*(?:been\\s+)?(?:currently\\s+|still\\s+)?on\\s+(.+)"
+    );
+    private static final Pattern SPECIFIC_MED_ANY_PATTERN = Pattern.compile(
+            "(?i)^any\\s+(.+)"
+    );
+
+    private static final Pattern LEADING_MED_FILLERS = Pattern.compile(
+            "(?i)^(?:any|the|a|an)\\s+"
+    );
+    private static final Pattern LEADING_MED_NOUN_PREFIX = Pattern.compile(
+            "(?i)^(?:medication|medicine|drug|tablet|tablets|inhaler|injection)\\s+(?=[a-zA-Z])"
+    );
+    private static final Pattern TRAILING_MED_FILLERS = Pattern.compile(
+            "(?i)(?:\\s+(?:currently|right\\s+now|now|today|at\\s+present|anymore|still|in\\s+the\\s+record|on\\s+record|for\\s+.+))+$"
+    );
+    private static final Pattern GENERIC_NON_DRUG_TARGET = Pattern.compile(
+            "(?i)^(?:"
+                    + "medications?|medicines?|meds|prescriptions?|drugs?|pills?|tablets?|therapy|treatment|treatments|"
+                    + "allerg(?:y|ies)|conditions?|diagnos(?:is|es)|problems?|illness(?:es)?|diseases?|"
+                    + "visits?|encounters?|appointments?|follow[\\s-]?ups?|"
+                    + "labs?|tests?|results?|readings?|values?|vitals?|observations?|records?|notes?|surveys?|"
+                    + "history|diet|exercise|dialysis|oxygen|something|anything|nothing|what|which"
+                    + ")$"
+    );
+
+    // Lab/vital lookup intent patterns vs open-ended LLM synthesis words
+    private static final Pattern LAB_OPEN_ENDED_SYNTHESIS = Pattern.compile(
+            "(?i)\\b(?:why|explain|summarize|summary|interpret|recommend|compare|cause|causes|suggest|advice|survey|prapare|assessment|plan|describe\\s+overall|care\\s+priorities|clinical\\s+progress|status)\\b"
+    );
+    private static final Pattern LAB_LATEST_INTENT = Pattern.compile(
+            "(?i)\\b(?:latest|last|most\\s+recent|current)\\b"
+    );
+    private static final Pattern LAB_ALL_INTENT = Pattern.compile(
+            "(?i)\\b(?:all|readings?|results?|values?|history|trend|trends|earlier|previous|recorded|over\\s+time|list|show)\\b"
+    );
+    private static final Pattern LAB_DIRECT_QUERY = Pattern.compile(
+            "(?i)^(?:what\\s+(?:is|are|was|were)\\b|check\\b|get\\b|give\\b|does\\s+(?:the\\s+patient|he|she)\\s+have\\b)"
+    );
+
     private static final Pattern MEDICATION_LIST_QUESTION = Pattern.compile(
             "(?i)\\b(?:medications?|medicines?|meds|prescriptions?)\\b"
     );
@@ -111,28 +164,215 @@ public class ClinicalQuestionRouter {
             return Optional.of(answerMedicationClass(medications));
         }
 
-        // If the question mentions a specific lab or vital test (e.g., "What was the HbA1c at the last visit?"),
-        // do not hijack it with visit/condition/medication routing — let targeted observation retrieval + LLM answer.
+        // 3. Specific medication questions ("Is the patient taking X?", "on X?", "prescribed X?", "any X?")
+        Optional<String> specificDrug = extractSpecificMedicationQuery(q, observations);
+        if (specificDrug.isPresent()) {
+            return Optional.of(answerSpecificMedication(specificDrug.get(), medications));
+        }
+
+        // 4. Lab and vital questions about a named test ("latest X", "last X", "X readings", "X history", "X trend", "all X", "what is ... X")
         if (PatientContextBuilder.mentionsClinicalTest(q, observations)) {
+            if (isDirectLabOrVitalLookup(q)) {
+                return Optional.of(answerNamedTestObservations(q, observations));
+            }
+            // Open-ended question mentioning a test (e.g., "Summarize/explain ...") goes to LLM with targeted retrieval
             return Optional.empty();
         }
 
-        // 3. General medications list questions
+        // 5. General medications list questions
         if (MEDICATION_LIST_QUESTION.matcher(q).find()) {
             return Optional.of(answerMedications(medications));
         }
 
-        // 4. Conditions / diagnoses questions
+        // 6. Conditions / diagnoses questions
         if (CONDITION_QUESTION.matcher(q).find()) {
             return Optional.of(answerConditions(conditions));
         }
 
-        // 5. Visit count / last visit date questions
+        // 7. Visit count / last visit date questions
         if (VISIT_QUESTION.matcher(q).find()) {
             return Optional.of(answerVisits(encounters));
         }
 
         return Optional.empty();
+    }
+
+    private Optional<String> extractSpecificMedicationQuery(String question, List<Observation> observations) {
+        if (LAB_OPEN_ENDED_SYNTHESIS.matcher(question).find()) {
+            return Optional.empty();
+        }
+
+        String rawCandidate = null;
+        boolean explicitMedVerb = false;
+
+        Matcher verbMatcher = SPECIFIC_MED_VERB_PATTERN.matcher(question);
+        if (verbMatcher.find()) {
+            rawCandidate = verbMatcher.group(1);
+            explicitMedVerb = true;
+        } else {
+            Matcher onMatcher = SPECIFIC_MED_ON_PATTERN.matcher(question);
+            if (onMatcher.find()) {
+                rawCandidate = onMatcher.group(1);
+                explicitMedVerb = true;
+            } else {
+                Matcher anyMatcher = SPECIFIC_MED_ANY_PATTERN.matcher(question);
+                if (anyMatcher.find()) {
+                    rawCandidate = anyMatcher.group(1);
+                }
+            }
+        }
+
+        if (rawCandidate == null) {
+            return Optional.empty();
+        }
+
+        String candidate = rawCandidate.replaceAll("[?.!,;:]+$", "").trim();
+        candidate = LEADING_MED_FILLERS.matcher(candidate).replaceFirst("").trim();
+        candidate = LEADING_MED_NOUN_PREFIX.matcher(candidate).replaceFirst("").trim();
+        candidate = TRAILING_MED_FILLERS.matcher(candidate).replaceFirst("").trim();
+        candidate = candidate.replaceAll("^[\"']+|[\"']+$", "").trim();
+
+        if (candidate.length() < 2) {
+            return Optional.empty();
+        }
+        // Reject dates or pure numbers (e.g., "on 2026-05-12")
+        if (Character.isDigit(candidate.charAt(0))) {
+            return Optional.empty();
+        }
+        // Reject overly long clauses that are not drug names
+        if (candidate.split("\\s+").length > 4) {
+            return Optional.empty();
+        }
+        // Reject generic nouns (e.g., "medications", "conditions", "visits", "tests")
+        if (GENERIC_NON_DRUG_TARGET.matcher(candidate).matches()) {
+            return Optional.empty();
+        }
+        // If only matched via bare "any X" (without taking/on/prescribed), do not hijack lab/vital queries
+        if (!explicitMedVerb && PatientContextBuilder.mentionsClinicalTest(candidate, observations)) {
+            return Optional.empty();
+        }
+        // Even with "on X", ignore if the candidate is clearly a lab/vital reading phrase (e.g. "on HbA1c readings")
+        if (LAB_ALL_INTENT.matcher(candidate).find() && PatientContextBuilder.mentionsClinicalTest(candidate, observations)) {
+            return Optional.empty();
+        }
+
+        return Optional.of(candidate);
+    }
+
+    private RoutedAnswer answerSpecificMedication(String drugQuery, List<Medication> medications) {
+        List<Medication> activeMeds = sortedActiveMedications(medications);
+        String needle = drugQuery.toLowerCase(Locale.ROOT);
+
+        List<Medication> matchingMeds = activeMeds.stream()
+                .filter(m -> {
+                    String display = nonBlankOrUnknown(m.getMedicationDisplay(), m.getMedicationCode());
+                    return display.toLowerCase(Locale.ROOT).contains(needle);
+                })
+                .toList();
+
+        if (!matchingMeds.isEmpty()) {
+            List<String> lines = new ArrayList<>(matchingMeds.size());
+            List<SourceReference> refs = new ArrayList<>(matchingMeds.size());
+            for (Medication med : matchingMeds) {
+                lines.add(formatSingleMedication(med));
+                refs.add(new SourceReference("MedicationRequest", med.getFhirId(), formatDate(med.getAuthoredOn())));
+            }
+            String text = "Yes: " + String.join("; ", lines);
+            SummaryStatement stmt = SummaryStatement.fromAi(text, refs, true);
+            return new RoutedAnswer("specific_medication", List.of(stmt), text);
+        }
+
+        if (activeMeds.isEmpty()) {
+            String text = drugQuery + " is not listed among the active medications. Active medications: None recorded";
+            SummaryStatement stmt = SummaryStatement.fromAi(text, List.of(), true);
+            return new RoutedAnswer("specific_medication", List.of(stmt), text);
+        }
+
+        List<String> allLabels = new ArrayList<>(activeMeds.size());
+        List<SourceReference> allRefs = new ArrayList<>(activeMeds.size());
+        for (Medication med : activeMeds) {
+            allLabels.add(formatSingleMedication(med));
+            allRefs.add(new SourceReference("MedicationRequest", med.getFhirId(), formatDate(med.getAuthoredOn())));
+        }
+        String text = drugQuery + " is not listed among the active medications. Active medications: "
+                + String.join("; ", allLabels);
+        SummaryStatement stmt = SummaryStatement.fromAi(text, allRefs, true);
+        return new RoutedAnswer("specific_medication", List.of(stmt), text);
+    }
+
+    private boolean isDirectLabOrVitalLookup(String question) {
+        if (LAB_OPEN_ENDED_SYNTHESIS.matcher(question).find()) {
+            return false;
+        }
+        return LAB_LATEST_INTENT.matcher(question).find()
+                || LAB_ALL_INTENT.matcher(question).find()
+                || LAB_DIRECT_QUERY.matcher(question).find();
+    }
+
+    private RoutedAnswer answerNamedTestObservations(String question, List<Observation> observations) {
+        List<Observation> allSorted = (observations != null ? observations : List.<Observation>of()).stream()
+                .sorted(Comparator.comparing(Observation::getEffectiveTime, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(Observation::getFhirId, Comparator.nullsLast(Comparator.naturalOrder())))
+                .toList();
+
+        List<Observation> matched = PatientContextBuilder.findAllMatchingQuestionObservations(question, allSorted);
+        if (matched.isEmpty()) {
+            SummaryStatement stmt = SummaryStatement.fromAi(
+                    AiSummaryStatementParser.NOT_IN_RECORD, List.of(), true);
+            return new RoutedAnswer("lab_vital", List.of(stmt), stmt.text());
+        }
+
+        // Group matched observations by test display name preserving newest-first order inside each group
+        Map<String, List<Observation>> grouped = new LinkedHashMap<>();
+        Map<String, String> displayByKey = new LinkedHashMap<>();
+        for (Observation obs : matched) {
+            String display = sanitizePlainText(nonBlankOrUnknown(obs.getCodeDisplay(), obs.getCode()));
+            String key = display.toLowerCase(Locale.ROOT);
+            displayByKey.putIfAbsent(key, display);
+            grouped.computeIfAbsent(key, k -> new ArrayList<>()).add(obs);
+        }
+
+        boolean isLatestMode = LAB_LATEST_INTENT.matcher(question).find()
+                || (!LAB_ALL_INTENT.matcher(question).find() && LAB_DIRECT_QUERY.matcher(question).find());
+        boolean multipleTests = grouped.size() > 1;
+
+        List<SummaryStatement> statements = new ArrayList<>(matched.size());
+        List<String> summaryLines = new ArrayList<>(matched.size());
+
+        for (Map.Entry<String, List<Observation>> entry : grouped.entrySet()) {
+            String testName = displayByKey.get(entry.getKey());
+            List<Observation> readings = entry.getValue();
+            for (int i = 0; i < readings.size(); i++) {
+                Observation obs = readings.get(i);
+                String readingText = formatObservationReading(obs);
+                String line;
+                if (isLatestMode) {
+                    if (i == 0) {
+                        line = "Latest " + testName + ": " + readingText;
+                    } else {
+                        line = multipleTests
+                                ? "Earlier " + testName + ": " + readingText
+                                : "Earlier: " + readingText;
+                    }
+                } else {
+                    line = multipleTests ? (testName + ": " + readingText) : readingText;
+                }
+                SourceReference ref = new SourceReference(
+                        "Observation", obs.getFhirId(), formatDate(obs.getEffectiveTime()));
+                statements.add(SummaryStatement.fromAi(line, List.of(ref), true));
+                summaryLines.add(line);
+            }
+        }
+
+        return new RoutedAnswer("lab_vital", List.copyOf(statements), String.join("; ", summaryLines));
+    }
+
+    private String formatObservationReading(Observation obs) {
+        String val = sanitizePlainText(obs.getValue());
+        String unit = sanitizePlainText(obs.getUnit());
+        String date = formatDate(obs.getEffectiveTime());
+        String valUnit = unit.isEmpty() ? val : val + " " + unit;
+        return date != null ? valUnit + " on " + date : valUnit;
     }
 
     private RoutedAnswer answerAllergies(List<Allergy> allergies) {
@@ -256,15 +496,19 @@ public class ClinicalQuestionRouter {
                 .toList();
     }
 
+    private String formatSingleMedication(Medication med) {
+        String name = sanitizePlainText(nonBlankOrUnknown(med.getMedicationDisplay(), med.getMedicationCode()));
+        String dosage = sanitizePlainText(med.getDosageInstruction());
+        return !dosage.isEmpty() ? name + " " + dosage : name;
+    }
+
     private record MedicationListParts(String text, List<SourceReference> sources) {}
 
     private MedicationListParts formatActiveMedications(List<Medication> activeMeds) {
         List<String> labels = new ArrayList<>(activeMeds.size());
         List<SourceReference> refs = new ArrayList<>(activeMeds.size());
         for (Medication med : activeMeds) {
-            String name = sanitizePlainText(nonBlankOrUnknown(med.getMedicationDisplay(), med.getMedicationCode()));
-            String dosage = sanitizePlainText(med.getDosageInstruction());
-            labels.add(!dosage.isEmpty() ? name + " " + dosage : name);
+            labels.add(formatSingleMedication(med));
             refs.add(new SourceReference("MedicationRequest", med.getFhirId(), formatDate(med.getAuthoredOn())));
         }
         String text = "Active medications (" + activeMeds.size() + "): " + String.join("; ", labels);

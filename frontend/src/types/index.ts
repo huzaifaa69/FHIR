@@ -131,6 +131,7 @@ export interface AiSummaryStatement {
   sources: AiSourceReference[];
   verified?: boolean;
   origin?: 'records' | 'ai';
+  note?: string;
 }
 
 export interface AiSummaryResponse {

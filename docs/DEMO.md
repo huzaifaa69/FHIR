@@ -52,9 +52,9 @@ This guide walks through a 10-minute live demonstration of the **FHIR Patient In
      - One-line intro at top (`58-year-old male with Type 2 diabetes mellitus and Essential hypertension`) with `Patient` and `Condition` citation chips.
      - Allergies, active conditions, all active medications with verbatim Indian OPD dosages (`1-0-1 after food`, `OD`, `0-0-1 at night`), total visit count (`Visits: 5 in total, most recent on ...` with `Encounter` + `System count` chips), and the **Latest results** sub-group with real `Observation` chips.
    - Right below, show **"Ask the AI about this patient"** with the 4 clickable example questions:
-     - Click **`Does the patient have any drug allergies?`** or **`Which medicines is the patient on?`** — returns immediately from deterministic database routing (`Records lookup (code-routed)`) with citation chips, disclaimer, scope note (*"Answers use the most recent records plus all readings of any test named in the question."*), and **Mark Accurate** / **Mark Inaccurate** buttons.
-     - Type **`Does he take any blood thinners?`** — point out that drug-class questions **never** answer yes/no; instead they list all active medications plus *"The record lists these medications; the app cannot determine drug classes, please check against the list."*
-     - Click **`What is the latest HbA1c and earlier values?`** — pulls all recorded HbA1c readings (up to 12, newest first) and runs local Ollama asynchronously with a live elapsed timer, citation chips, and clinician verification buttons. Click **Mark Accurate** to show pilot feedback persistence.
+     - Click **`What is the latest HbA1c and earlier values?`**, **`Does the patient have any drug allergies?`**, **`Which medicines is the patient on?`**, or **`When was the last visit?`** — all four are answered immediately from the database (`Looked up from the records`) with exact FHIR source chips, disclaimer, scope note (*"Answers use the most recent records plus all readings of any test named in the question."*), and **Mark Accurate** / **Mark Inaccurate** buttons.
+     - Type **`Is he taking Metformin?`** → instant `Yes: Metformin 500 mg Oral Tablet 1-0-1 after food` (`Looked up from the records`); type **`Does he take any blood thinners?`** → full active medication list + *"The record lists these medications; the app cannot determine drug classes, please check against the list."*
+     - Type an open-ended question such as **`Summarize the patient's clinical progress`** to demonstrate local Ollama async Q&A (`Written by the AI (check the sources)`) with live elapsed timer, citation chips, and clinician verification buttons. Click **Mark Accurate** to show pilot feedback persistence.
 4. **Vitals and Labs Tab**:
    - Show the zero-dependency inline SVG **trend line charts** for **Hemoglobin A1c** (`8.6 %` → `7.2 %`), **Blood pressure** (dual systolic/diastolic lines: `148/92 mmHg` → `130/82 mmHg`), **Fasting blood glucose (FBS)**, and **Postprandial blood glucose (PPBS)**.
    - Emphasize that values and units are shown **verbatim** as recorded, with **no automated normal/abnormal color-coding or labels**.
@@ -68,8 +68,8 @@ This guide walks through a 10-minute live demonstration of the **FHIR Patient In
 1. Go back to **Patients** and open **`Chintala, Ananya`** (`opd-patient-6`).
 2. Show that **Patient snapshot** loads instantly (`37-year-old female, no active conditions recorded`, `No allergy information recorded`, `No active medications recorded`, 1 visit, 3 basic vitals).
 3. In **"Ask the AI about this patient"**, click **`What is the latest HbA1c and earlier values?`** (or type `What is her HbA1c?`):
-   - Observe the non-blocking async progress indicator (`Answering question (can take a few minutes on this computer)...`) while **Patient snapshot** stays visible above.
-   - Verify the model refuses to hallucinate and responds with exact **`Not in the record`**.
+   - Returns exact **`Not in the record`** immediately (`Looked up from the records`) without guessing.
+   - Type **`Is she taking Warfarin?`** to show the safe absent-medication wording (`Warfarin is not listed among the active medications. Active medications: None recorded`).
 
 ---
 

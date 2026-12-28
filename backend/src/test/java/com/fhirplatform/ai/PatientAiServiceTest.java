@@ -103,7 +103,7 @@ class PatientAiServiceTest {
         when(contextBuilder.buildContext(any(), any(), any(), any(), any(), any(), any())).thenReturn(mockContext);
         when(llmProvider.generateText("Prompt Text")).thenThrow(new LlmProviderException("Service Unavailable"));
 
-        AiSummaryRequest req = new AiSummaryRequest("What is the patient's Hemoglobin A1c?");
+        AiSummaryRequest req = new AiSummaryRequest("Summarize the patient's clinical progress.");
         assertThatThrownBy(() -> patientAiService.generatePatientSummary(
                 patientId, "doctor@clinic.test", req))
                 .isInstanceOf(LlmProviderException.class);
@@ -122,7 +122,7 @@ class PatientAiServiceTest {
                 .thenReturn("- Blood pressure was 120 mmHg [Observation/obs-1 | 2024-05-01].");
 
         AiSummaryResponse response = patientAiService.generatePatientSummary(
-                patientId, "doctor@clinic.test", new AiSummaryRequest("What is the latest blood pressure?"));
+                patientId, "doctor@clinic.test", new AiSummaryRequest("Summarize the patient's clinical progress."));
 
         verify(clinicalService).getConditions(patientId);
         verify(clinicalService).getAllergies(patientId);
@@ -242,6 +242,64 @@ class PatientAiServiceTest {
         assertThat(aiStmts.get(0).text()).contains("Active medications (1): Metformin 500 mg 1-0-1 after food");
         assertThat(aiStmts.get(0).text()).contains(ClinicalQuestionRouter.DRUG_CLASS_DISCLAIMER);
         assertThat(aiStmts.get(0).sources()).extracting(SourceReference::resourceId).containsExactly("m-1");
+
+        verify(llmProvider, never()).isAvailable();
+        verify(llmProvider, never()).generate(anyString());
+        verify(llmProvider, never()).generateText(anyString());
+    }
+
+    @Test
+    void routesSpecificMedicationAndNamedLabQuestionsInCodeWithoutCallingLlm() {
+        PatientAiService realContextService = new PatientAiService(
+                patientRepository,
+                clinicalService,
+                authorizationService,
+                new PatientContextBuilder(),
+                new AiSummaryStatementParser(),
+                llmProvider,
+                auditLogRepository,
+                feedbackRepository,
+                "llama3.1:8b",
+                false
+        );
+
+        Instant ts = Instant.parse("2026-11-25T09:15:00Z");
+        doNothing().when(authorizationService).checkAccess("doctor@clinic.test", patientId);
+        when(patientRepository.findById(patientId)).thenReturn(Optional.of(mockPatient));
+        when(clinicalService.getAllergies(patientId)).thenReturn(List.of());
+        when(clinicalService.getConditions(patientId)).thenReturn(List.of());
+        when(clinicalService.getMedications(patientId)).thenReturn(List.of(
+                new Medication("opd1-med-1", mockPatient, "active", "order", "1", "Metformin 500 mg Oral Tablet", "1-0-1 after food", ts)
+        ));
+        when(clinicalService.getEncounters(patientId)).thenReturn(List.of());
+        when(clinicalService.getObservations(patientId)).thenReturn(List.of(
+                new Observation("opd7-obs-34", mockPatient, null, "final", "laboratory", "4548-4", "Hemoglobin A1c", "7.5", "%", ts),
+                new Observation("opd7-obs-31", mockPatient, null, "final", "laboratory", "4548-4", "Hemoglobin A1c", "7.9", "%", Instant.parse("2026-03-18T09:15:00Z"))
+        ));
+
+        AiSummaryResponse metResp = realContextService.generatePatientSummary(
+                patientId, "doctor@clinic.test", new AiSummaryRequest("Is he taking Metformin?"));
+        assertThat(metResp.getGeneratedBy()).isEqualTo(PatientAiService.GENERATED_BY_ROUTED);
+        List<SummaryStatement> metAi = metResp.getStatements().stream()
+                .filter(s -> SummaryStatement.ORIGIN_AI.equals(s.origin())).toList();
+        assertThat(metAi).hasSize(1);
+        assertThat(metAi.get(0).text()).isEqualTo("Yes: Metformin 500 mg Oral Tablet 1-0-1 after food");
+
+        AiSummaryResponse warfarinResp = realContextService.generatePatientSummary(
+                patientId, "doctor@clinic.test", new AiSummaryRequest("Is the patient taking Warfarin?"));
+        List<SummaryStatement> warAi = warfarinResp.getStatements().stream()
+                .filter(s -> SummaryStatement.ORIGIN_AI.equals(s.origin())).toList();
+        assertThat(warAi).hasSize(1);
+        assertThat(warAi.get(0).text()).isEqualTo(
+                "Warfarin is not listed among the active medications. Active medications: Metformin 500 mg Oral Tablet 1-0-1 after food");
+
+        AiSummaryResponse labResp = realContextService.generatePatientSummary(
+                patientId, "doctor@clinic.test", new AiSummaryRequest("all Hemoglobin A1c readings"));
+        List<SummaryStatement> labAi = labResp.getStatements().stream()
+                .filter(s -> SummaryStatement.ORIGIN_AI.equals(s.origin())).toList();
+        assertThat(labAi).hasSize(2);
+        assertThat(labAi).extracting(SummaryStatement::text)
+                .containsExactly("7.5 % on 2026-11-25", "7.9 % on 2026-03-18");
 
         verify(llmProvider, never()).isAvailable();
         verify(llmProvider, never()).generate(anyString());

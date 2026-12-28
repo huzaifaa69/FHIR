@@ -184,10 +184,11 @@ describe('AiSummaryPanel', () => {
                 origin: 'ai',
               },
               {
-                text: 'Uncited clinical speculation.',
+                text: 'No',
                 sources: [],
                 verified: false,
                 origin: 'ai',
+                note: 'The AI gave this answer without a source - check the records',
               },
               {
                 text: 'Not in the record',
@@ -237,11 +238,17 @@ describe('AiSummaryPanel', () => {
 
     const answerBlock = await screen.findByTestId('ai-answer-section');
     expect(within(answerBlock).getByText(`Question: ${exampleQ}`)).toBeInTheDocument();
+    expect(within(answerBlock).getByTestId('answer-origin-label')).toHaveTextContent(
+      'Written by the AI (check the sources)'
+    );
     expect(
       within(answerBlock).getByText(/AI-generated summary\. Verify against the source records\./i)
     ).toBeInTheDocument();
     expect(within(answerBlock).getByText('Latest Hemoglobin A1c is 7.2 % on 2026-11-18.')).toBeInTheDocument();
-    expect(within(answerBlock).getByText('Uncited clinical speculation.')).toBeInTheDocument();
+    expect(within(answerBlock).getByText('No')).toBeInTheDocument();
+    expect(within(answerBlock).getByTestId('statement-warning-note')).toHaveTextContent(
+      'The AI gave this answer without a source - check the records'
+    );
     expect(within(answerBlock).getByText('Not in the record')).toBeInTheDocument();
     expect(within(answerBlock).getByText('Observation/opd1-obs-a1c-4 (2026-11-18)')).toBeInTheDocument();
 
@@ -303,11 +310,19 @@ describe('AiSummaryPanel', () => {
     fireEvent.click(screen.getByText(q));
 
     const answerBlock = await screen.findByTestId('ai-answer-section');
+    expect(within(answerBlock).getByTestId('answer-origin-label')).toHaveTextContent(
+      'Looked up from the records'
+    );
     expect(
       within(answerBlock).getByText('Allergy to Penicillin (high criticality) — Generalized skin rash and hives.')
     ).toBeInTheDocument();
     expect(within(answerBlock).getByText('AllergyIntolerance/opd1-alg-1 (2025-01-15)')).toBeInTheDocument();
     expect(within(answerBlock).getByText('Source: Records lookup (code-routed)')).toBeInTheDocument();
+    expect(within(answerBlock).getByTestId('question-scope-note')).toHaveTextContent(
+      'Answers use the most recent records plus all readings of any test named in the question.'
+    );
+    expect(within(answerBlock).getByRole('button', { name: /Mark Accurate/i })).toBeInTheDocument();
+    expect(within(answerBlock).getByRole('button', { name: /Mark Inaccurate/i })).toBeInTheDocument();
     expect(within(answerBlock).queryByText('Unverified')).not.toBeInTheDocument();
   });
 

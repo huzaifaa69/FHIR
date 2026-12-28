@@ -21,6 +21,8 @@ public class AiSummaryStatementParser {
 
     public static final String NOT_IN_RECORD = "Not in the record";
     public static final String NO_ALLERGY_INFO_RECORDED = "No allergy information recorded";
+    public static final String BARE_YES_NO_NOTE =
+            "The AI gave this answer without a source - check the records";
     public static final int DEFAULT_MAX_AI_STATEMENTS = 1;
     public static final int DEFAULT_MAX_QUESTION_STATEMENTS = 12;
     public static final String RECORD_COUNTS_TYPE = "System";
@@ -29,6 +31,7 @@ public class AiSummaryStatementParser {
             new SourceReference(RECORD_COUNTS_TYPE, RECORD_COUNTS_ID, null);
 
     private static final Set<String> PRESERVED_SURVEY_BRACKETS = Set.of("prapare", "phenx", "#", "/a");
+    private static final Pattern BARE_YES_NO_PATTERN = Pattern.compile("(?i)^(?:yes|no)[.!?]*$");
 
     private static final Pattern BRACKET_CITATION = Pattern.compile("\\[([^\\]]+)]");
     private static final Pattern LEADING_BULLET = Pattern.compile("^\\s*(?:[-*•]|\\d+[.)])\\s+");
@@ -357,10 +360,20 @@ public class AiSummaryStatementParser {
             // 4. Lines WITHOUT validated citations: check missing-info pattern next
             if (MISSING_INFO_PATTERN.matcher(statementText).find()) {
                 statements.add(SummaryStatement.fromAi(NOT_IN_RECORD, List.of(), true));
+            } else if (BARE_YES_NO_PATTERN.matcher(statementText).matches()) {
+                // Bare "Yes" or "No" with no source tag -> unverified with explicit clinician note
+                statements.add(SummaryStatement.fromAi(statementText, List.of(), false, BARE_YES_NO_NOTE));
             } else {
                 // Uncited factual claim -> mark as unverified
                 statements.add(SummaryStatement.fromAi(statementText, List.of(), false));
             }
+        }
+
+        // If the LLM answer contains at least one real statement, remove any "Not in the record" bullet beside it
+        boolean hasRealStatement = statements.stream()
+                .anyMatch(s -> !NOT_IN_RECORD.equalsIgnoreCase(s.text()));
+        if (hasRealStatement) {
+            statements.removeIf(s -> NOT_IN_RECORD.equalsIgnoreCase(s.text()));
         }
 
         if (statements.isEmpty()) {

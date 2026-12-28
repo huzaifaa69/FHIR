@@ -545,6 +545,19 @@ public class PatientContextBuilder {
     public List<Observation> findMatchingQuestionObservations(
             String userQuestion,
             List<Observation> allSortedObservations) {
+        return findMatchingQuestionObservations(userQuestion, allSortedObservations, MAX_MATCHED_TEST_OBSERVATIONS);
+    }
+
+    public static List<Observation> findAllMatchingQuestionObservations(
+            String userQuestion,
+            List<Observation> allSortedObservations) {
+        return findMatchingQuestionObservations(userQuestion, allSortedObservations, Integer.MAX_VALUE);
+    }
+
+    private static List<Observation> findMatchingQuestionObservations(
+            String userQuestion,
+            List<Observation> allSortedObservations,
+            int maxPerTest) {
         if (userQuestion == null || userQuestion.isBlank()
                 || allSortedObservations == null || allSortedObservations.isEmpty()) {
             return List.of();
@@ -557,7 +570,7 @@ public class PatientContextBuilder {
             if (obs == null || "survey".equalsIgnoreCase(obs.getCategory())) {
                 continue;
             }
-            String display = nonBlankOrUnknown(obs.getCodeDisplay(), obs.getCode()).trim();
+            String display = staticNonBlankOrUnknown(obs.getCodeDisplay(), obs.getCode()).trim();
             String key = display.toLowerCase(Locale.ROOT);
             displayByKey.putIfAbsent(key, display);
             grouped.computeIfAbsent(key, k -> new ArrayList<>()).add(obs);
@@ -568,11 +581,21 @@ public class PatientContextBuilder {
             String display = displayByKey.get(entry.getKey());
             if (questionMatchesObservationDisplay(qLower, display)) {
                 List<Observation> readings = entry.getValue();
-                int limit = Math.min(readings.size(), MAX_MATCHED_TEST_OBSERVATIONS);
+                int limit = maxPerTest > 0 ? Math.min(readings.size(), maxPerTest) : readings.size();
                 matched.addAll(readings.subList(0, limit));
             }
         }
         return matched;
+    }
+
+    private static String staticNonBlankOrUnknown(String primary, String fallback) {
+        if (primary != null && !primary.isBlank()) {
+            return primary;
+        }
+        if (fallback != null && !fallback.isBlank()) {
+            return fallback;
+        }
+        return "Unknown";
     }
 
     private static boolean questionMatchesObservationDisplay(String questionLower, String display) {

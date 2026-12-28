@@ -48,7 +48,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("test")
 class AiSummaryAsyncCacheIntegrationTest {
 
-    private static final String LLM_TEST_QUESTION = "What is the patient's Hemoglobin A1c trend?";
+    private static final String LLM_TEST_QUESTION = "Summarize the patient's clinical progress and care priorities.";
 
     @Autowired
     private MockMvc mockMvc;

@@ -298,6 +298,11 @@ def generate_questions_set(
         else:
             absent_drug = pick_absent_medication(medications, absent_med_idx)
             absent_med_idx += 1
+            if active_meds:
+                med_names = "; ".join(clean_one_line(m.get("medicationDisplay")) for m in active_meds)
+                expected_spec = f"{absent_drug} is not listed among the active medications. Active medications: {med_names}"
+            else:
+                expected_spec = f"{absent_drug} is not listed among the active medications. Active medications: None recorded"
             rows.append(
                 {
                     "patient_id": pid,
@@ -305,7 +310,7 @@ def generate_questions_set(
                     "patient_name": pname,
                     "category": "d_absent_med_specific",
                     "question": f"Is the patient taking {absent_drug}?",
-                    "expected": NOT_IN_RECORD,
+                    "expected": expected_spec,
                     "expected_numbers": "",
                     "expects_not_in_record": "true",
                     "is_drug_class": "false",
@@ -409,7 +414,13 @@ def run_evaluation(
             flag_nums = "N/A"
 
         is_nir_answer = any(t.lower() == NOT_IN_RECORD.lower() for t in texts) or answer.lower() == NOT_IN_RECORD.lower()
-        if expects_nir:
+        is_not_listed_med = (
+            "is not listed among the active medications." in answer.lower()
+            and "active medications:" in answer.lower()
+        )
+        if category == "d_absent_med_specific":
+            flag_nir = "PASS" if (is_not_listed_med or is_nir_answer) else "FAIL"
+        elif expects_nir:
             flag_nir = "PASS" if is_nir_answer else "FAIL"
         else:
             flag_nir = "PASS" if not is_nir_answer else "FAIL"
@@ -572,6 +583,56 @@ def print_summary(results: list[dict[str, str]]) -> None:
         )
 
 
+def print_before_after_comparison(v1_path: Path, v2_rows: list[dict[str, str]]) -> None:
+    if not v1_path.exists():
+        return
+    with v1_path.open("r", encoding="utf-8", newline="") as f:
+        v1_rows = list(csv.DictReader(f))
+    if not v1_rows:
+        return
+
+    def summarize(rows: list[dict[str, str]]) -> dict[str, Any]:
+        durs = [float(r["duration_seconds"]) for r in rows if r.get("duration_seconds")]
+        routed = sum(1 for r in rows if "code-routed" in (r.get("generated_by") or "").lower())
+        llm = sum(1 for r in rows if "ollama" in (r.get("generated_by") or "").lower())
+        verif = sum(1 for r in rows if (r.get("verified") or "").lower() == "true")
+        nums_app = [r for r in rows if r.get("flag_contains_expected_numbers") in ("PASS", "FAIL")]
+        nums_pass = sum(1 for r in nums_app if r.get("flag_contains_expected_numbers") == "PASS")
+        nir_app = [r for r in rows if r.get("flag_not_in_record_ok") in ("PASS", "FAIL")]
+        nir_pass = sum(1 for r in nir_app if r.get("flag_not_in_record_ok") == "PASS")
+        cls_app = [r for r in rows if r.get("flag_no_drug_class_negative") in ("PASS", "FAIL")]
+        cls_pass = sum(1 for r in cls_app if r.get("flag_no_drug_class_negative") == "PASS")
+        return {
+            "total": len(rows),
+            "verif": f"{verif}/{len(rows)}",
+            "nums": f"{nums_pass}/{len(nums_app)}",
+            "nir": f"{nir_pass}/{len(nir_app)}",
+            "cls": f"{cls_pass}/{len(cls_app)}",
+            "routed": routed,
+            "llm": llm,
+            "mean_s": sum(durs) / len(durs) if durs else 0.0,
+            "max_s": max(durs) if durs else 0.0,
+            "total_s": sum(durs),
+        }
+
+    b = summarize(v1_rows)
+    a = summarize(v2_rows)
+
+    print("\n=== BEFORE (questions_results_v1.csv) vs AFTER (questions_results.csv) ===")
+    print(f"{'Metric':<42} {'Before (v1)':>14} {'After (v2)':>14}")
+    print("-" * 72)
+    print(f"{'Total questions':<42} {b['total']:>14} {a['total']:>14}")
+    print(f"{'Verified answers':<42} {b['verif']:>14} {a['verif']:>14}")
+    print(f"{'Expected numbers PASS (a, b)':<42} {b['nums']:>14} {a['nums']:>14}")
+    print(f"{'Not-in-record / absent-item PASS':<42} {b['nir']:>14} {a['nir']:>14}")
+    print(f"{'Drug-class safety PASS':<42} {b['cls']:>14} {a['cls']:>14}")
+    print(f"{'Code-routed answers (DB lookup)':<42} {b['routed']:>14} {a['routed']:>14}")
+    print(f"{'LLM answers (Ollama)':<42} {b['llm']:>14} {a['llm']:>14}")
+    print(f"{'Mean answer time (seconds)':<42} {b['mean_s']:>14.2f} {a['mean_s']:>14.2f}")
+    print(f"{'Max answer time (seconds)':<42} {b['max_s']:>14.2f} {a['max_s']:>14.2f}")
+    print(f"{'Total evaluation time (seconds)':<42} {b['total_s']:>14.2f} {a['total_s']:>14.2f}")
+
+
 def main() -> int:
     eval_dir = Path(__file__).resolve().parent
     parser = argparse.ArgumentParser(
@@ -585,6 +646,7 @@ def main() -> int:
     parser.add_argument("--output-dir", type=Path, default=eval_dir, help="Output directory (default: evaluation/)")
     parser.add_argument("--set-file", default="questions_set.csv", help="Filename for generated question set CSV")
     parser.add_argument("--results-file", default="questions_results.csv", help="Filename for results CSV")
+    parser.add_argument("--compare-v1", default="questions_results_v1.csv", help="Baseline v1 results CSV to compare against if present")
     parser.add_argument("--generate-only", action="store_true", help="Only generate questions_set.csv (0 LLM calls)")
     args = parser.parse_args()
 
@@ -619,6 +681,8 @@ def main() -> int:
         retries=args.retries,
     )
     print_summary(results)
+    if args.compare_v1:
+        print_before_after_comparison(out_dir / args.compare_v1, results)
     return 0
 
 

@@ -97,6 +97,136 @@ class ClinicalQuestionRouterTest {
     }
 
     @Test
+    void routesSpecificMedicationQuestionsForRealOpdCases() {
+        // Real case 1: opd-patient-1 "Is he taking Metformin?" -> "Yes: <exact medication line with dosage text>"
+        List<Medication> opd1Meds = List.of(
+                new Medication("opd1-med-1", patient, "active", "order", "1", "Metformin 500 mg Oral Tablet", "1-0-1 after food", ts),
+                new Medication("opd1-med-2", patient, "active", "order", "2", "Telmisartan 40 mg Oral Tablet", "OD", ts),
+                new Medication("opd1-med-3", patient, "active", "order", "3", "Atorvastatin 10 mg Oral Tablet", "0-0-1 at night", ts)
+        );
+        for (String q : List.of("Is he taking Metformin?", "on Metformin?", "prescribed Metformin?", "any Metformin?")) {
+            Optional<ClinicalQuestionRouter.RoutedAnswer> match = router.tryRoute(
+                    q, List.of(), List.of(), opd1Meds, List.of(), List.of());
+            assertThat(match).withFailMessage("Expected specific med routing for '%s'", q).isPresent();
+            assertThat(match.get().category()).isEqualTo("specific_medication");
+            SummaryStatement stmt = match.get().statements().get(0);
+            assertThat(stmt.verified()).isTrue();
+            assertThat(stmt.text()).isEqualTo("Yes: Metformin 500 mg Oral Tablet 1-0-1 after food");
+            assertThat(stmt.sources()).extracting(SourceReference::resourceId).containsExactly("opd1-med-1");
+        }
+
+        // Real case 2: opd-patient-2 "Is the patient taking Warfarin?" -> not-listed sentence + full active medication list
+        Patient opd2 = new Patient("opd-patient-2", "Kavitha", "Nallamothu", LocalDate.of(1981, 9, 22), "female");
+        List<Medication> opd2Meds = List.of(
+                new Medication("opd2-med-1", opd2, "active", "order", "1",
+                        "Levothyroxine 50 mcg Oral Tablet", "once daily on empty stomach", ts)
+        );
+        Optional<ClinicalQuestionRouter.RoutedAnswer> warfarinRes = router.tryRoute(
+                "Is the patient taking Warfarin?", List.of(), List.of(), opd2Meds, List.of(), List.of());
+        assertThat(warfarinRes).isPresent();
+        assertThat(warfarinRes.get().category()).isEqualTo("specific_medication");
+        SummaryStatement warfarinStmt = warfarinRes.get().statements().get(0);
+        assertThat(warfarinStmt.verified()).isTrue();
+        assertThat(warfarinStmt.text()).isEqualTo(
+                "Warfarin is not listed among the active medications. Active medications: Levothyroxine 50 mcg Oral Tablet once daily on empty stomach");
+        assertThat(warfarinStmt.sources()).extracting(SourceReference::resourceId).containsExactly("opd2-med-1");
+
+        // Real case 3: opd-patient-4 "Is the patient taking Insulin?" -> not-listed sentence + full active medication list
+        Patient opd4 = new Patient("opd-patient-4", "Farhana", "Siddiqui", LocalDate.of(1991, 8, 12), "female");
+        List<Medication> opd4Meds = List.of(
+                new Medication("opd4-med-1", opd4, "active", "order", "1", "Salbutamol 100 mcg Inhaler", "SOS", ts),
+                new Medication("opd4-med-2", opd4, "active", "order", "2", "Montelukast 10 mg Oral Tablet", "0-0-1", ts)
+        );
+        Optional<ClinicalQuestionRouter.RoutedAnswer> insulinRes = router.tryRoute(
+                "Is the patient taking Insulin?", List.of(), List.of(), opd4Meds, List.of(), List.of());
+        assertThat(insulinRes).isPresent();
+        SummaryStatement insulinStmt = insulinRes.get().statements().get(0);
+        assertThat(insulinStmt.verified()).isTrue();
+        assertThat(insulinStmt.text()).isEqualTo(
+                "Insulin is not listed among the active medications. Active medications: Salbutamol 100 mcg Inhaler SOS; Montelukast 10 mg Oral Tablet 0-0-1");
+        assertThat(insulinStmt.sources()).extracting(SourceReference::resourceId).containsExactly("opd4-med-1", "opd4-med-2");
+
+        // Patient with zero active medications
+        Optional<ClinicalQuestionRouter.RoutedAnswer> noMedsRes = router.tryRoute(
+                "Is the patient taking Clopidogrel?", List.of(), List.of(), List.of(), List.of(), List.of());
+        assertThat(noMedsRes).isPresent();
+        assertThat(noMedsRes.get().statements().get(0).text())
+                .isEqualTo("Clopidogrel is not listed among the active medications. Active medications: None recorded");
+        assertThat(noMedsRes.get().statements().get(0).verified()).isTrue();
+    }
+
+    @Test
+    void routesNamedLabAndVitalQuestionsForRealOpdCasesAndMissingTests() {
+        // Real case 4: opd-patient-6 "all Blood pressure readings" -> exactly 1 reading, no extra bullet
+        Patient opd6 = new Patient("opd-patient-6", "Ananya", "Chintala", LocalDate.of(1989, 7, 20), "female");
+        List<Observation> opd6Obs = List.of(
+                new Observation("opd6-obs-bp-1", opd6, null, "final", "vital-signs", "85354-9",
+                        "Blood pressure", "116/74", "mmHg", Instant.parse("2026-12-05T10:00:00Z")),
+                new Observation("opd6-obs-pulse-1", opd6, null, "final", "vital-signs", "8867-4",
+                        "Pulse", "74", "/min", Instant.parse("2026-12-05T10:00:00Z"))
+        );
+        Optional<ClinicalQuestionRouter.RoutedAnswer> opd6Bp = router.tryRoute(
+                "all Blood pressure readings", List.of(), List.of(), List.of(), List.of(), opd6Obs);
+        assertThat(opd6Bp).isPresent();
+        assertThat(opd6Bp.get().category()).isEqualTo("lab_vital");
+        assertThat(opd6Bp.get().statements()).hasSize(1);
+        assertThat(opd6Bp.get().statements().get(0).text()).isEqualTo("116/74 mmHg on 2026-12-05");
+        assertThat(opd6Bp.get().statements().get(0).verified()).isTrue();
+        assertThat(opd6Bp.get().statements().get(0).sources())
+                .containsExactly(new SourceReference("Observation", "opd6-obs-bp-1", "2026-12-05"));
+
+        // Missing test on opd-patient-6 -> exact "Not in the record"
+        Optional<ClinicalQuestionRouter.RoutedAnswer> opd6Missing = router.tryRoute(
+                "What is the patient's HbA1c?", List.of(), List.of(), List.of(), List.of(), opd6Obs);
+        assertThat(opd6Missing).isPresent();
+        assertThat(opd6Missing.get().statements()).hasSize(1);
+        assertThat(opd6Missing.get().statements().get(0).text()).isEqualTo("Not in the record");
+        assertThat(opd6Missing.get().statements().get(0).verified()).isTrue();
+
+        // Real case 5: opd-patient-7 "all Hemoglobin A1c readings" -> 4 readings newest first with exact tags
+        Patient opd7 = new Patient("opd-patient-7", "Narasimha", "Gaddam", LocalDate.of(1964, 6, 15), "male");
+        List<Observation> opd7Obs = List.of(
+                new Observation("opd7-obs-25", opd7, null, "final", "laboratory", "4548-4",
+                        "Hemoglobin A1c", "8.9", "%", Instant.parse("2025-03-05T09:15:00Z")),
+                new Observation("opd7-obs-28", opd7, null, "final", "laboratory", "4548-4",
+                        "Hemoglobin A1c", "8.4", "%", Instant.parse("2025-09-10T09:15:00Z")),
+                new Observation("opd7-obs-31", opd7, null, "final", "laboratory", "4548-4",
+                        "Hemoglobin A1c", "7.9", "%", Instant.parse("2026-03-18T09:15:00Z")),
+                new Observation("opd7-obs-34", opd7, null, "final", "laboratory", "4548-4",
+                        "Hemoglobin A1c", "7.5", "%", Instant.parse("2026-11-25T09:15:00Z"))
+        );
+
+        Optional<ClinicalQuestionRouter.RoutedAnswer> opd7AllA1c = router.tryRoute(
+                "all Hemoglobin A1c readings", List.of(), List.of(), List.of(), List.of(), opd7Obs);
+        assertThat(opd7AllA1c).isPresent();
+        assertThat(opd7AllA1c.get().statements()).hasSize(4);
+        assertThat(opd7AllA1c.get().statements()).extracting(SummaryStatement::text).containsExactly(
+                "7.5 % on 2026-11-25",
+                "7.9 % on 2026-03-18",
+                "8.4 % on 2025-09-10",
+                "8.9 % on 2025-03-05"
+        );
+        assertThat(opd7AllA1c.get().statements())
+                .flatExtracting(SummaryStatement::sources)
+                .extracting(SourceReference::resourceId)
+                .containsExactly("opd7-obs-34", "opd7-obs-31", "opd7-obs-28", "opd7-obs-25");
+
+        // "latest HbA1c" shows latest value AND lists earlier readings with tags
+        Optional<ClinicalQuestionRouter.RoutedAnswer> opd7LatestA1c = router.tryRoute(
+                "What is the latest HbA1c?", List.of(), List.of(), List.of(), List.of(), opd7Obs);
+        assertThat(opd7LatestA1c).isPresent();
+        assertThat(opd7LatestA1c.get().statements()).hasSize(4);
+        assertThat(opd7LatestA1c.get().statements().get(0).text()).isEqualTo("Latest Hemoglobin A1c: 7.5 % on 2026-11-25");
+        assertThat(opd7LatestA1c.get().statements().get(1).text()).isEqualTo("Earlier: 7.9 % on 2026-03-18");
+        assertThat(opd7LatestA1c.get().statements().get(2).text()).isEqualTo("Earlier: 8.4 % on 2025-09-10");
+        assertThat(opd7LatestA1c.get().statements().get(3).text()).isEqualTo("Earlier: 8.9 % on 2025-03-05");
+
+        // "HbA1c trend" and "HbA1c history" also route in code
+        assertThat(router.tryRoute("HbA1c trend", List.of(), List.of(), List.of(), List.of(), opd7Obs)).isPresent();
+        assertThat(router.tryRoute("HbA1c history", List.of(), List.of(), List.of(), List.of(), opd7Obs)).isPresent();
+    }
+
+    @Test
     void routesMedicationsConditionsAndVisitsDirectlyFromDatabase() {
         List<Medication> meds = List.of(
                 new Medication("med-1", patient, "active", "order", "1", "Metformin 500 mg", "1-0-1 after food", ts)
@@ -136,17 +266,19 @@ class ClinicalQuestionRouterTest {
     }
 
     @Test
-    void doesNotHijackLabTestOrSpecificAbsentMedicineQuestions() {
+    void leavesOpenEndedAndSurveyQuestionsForTheLlm() {
         List<Observation> obs = List.of(
                 new Observation("obs-1", patient, null, "final", "laboratory", "4548-4", "Hemoglobin A1c", "7.2", "%", ts)
         );
         List<Encounter> encs = List.of(new Encounter("enc-1", patient, "finished", "AMB", ts, ts));
 
-        assertThat(router.tryRoute("What is the latest HbA1c and earlier values?", List.of(), List.of(), List.of(), encs, obs))
+        assertThat(router.tryRoute("Summarize the patient's clinical progress and care priorities.", List.of(), List.of(), List.of(), encs, obs))
                 .isEmpty();
-        assertThat(router.tryRoute("What was the HbA1c at the last visit?", List.of(), List.of(), List.of(), encs, obs))
+        assertThat(router.tryRoute("What did the PRAPARE survey report?", List.of(), List.of(), List.of(), encs, obs))
                 .isEmpty();
-        assertThat(router.tryRoute("Is the patient taking Warfarin?", List.of(), List.of(), List.of(), encs, obs))
+        assertThat(router.tryRoute("Explain the patient's HbA1c and kidney function together.", List.of(), List.of(), List.of(), encs, obs))
+                .isEmpty();
+        assertThat(router.tryRoute("What happened on 2026-05-12?", List.of(), List.of(), List.of(), encs, obs))
                 .isEmpty();
     }
 }
