@@ -2,7 +2,7 @@
 
 Evaluates the grounded AI clinical summary endpoint (`POST /api/patients/{id}/ai/summary`) across all 20 synthetic Synthea patients. It logs in as the demo provider (`provider@demo.com`), runs two independent summaries per patient to measure run-to-run consistency, pulls the full text of every cited source record from the application database, and exports CSV files for human review.
 
-Generated CSV files (`evaluation/*.csv`) are gitignored so evaluation outputs stay out of version control.
+Generated CSV files (`evaluation/*.csv`) are gitignored so evaluation outputs stay out of version control, except the committed regression test fixture `evaluation/questions_regression.csv`.
 
 ---
 
@@ -55,6 +55,14 @@ To compare a baseline run (`results_baseline.csv` / `patient_summary_baseline.cs
 
 ```powershell
 python evaluation/compare.py
+```
+
+### Question Answering Regression Suite (`--regression`)
+
+To run the 10-case OPD question-routing regression suite defined in `evaluation/questions_regression.csv` against a running `dev`/`mock` backend and print `PASS`/`FAIL` per row:
+
+```powershell
+python evaluation/eval_questions.py --regression
 ```
 
 ---

@@ -90,6 +90,27 @@ function a11yTabProps(index: number) {
   };
 }
 
+function allergyCriticalityRank(criticality?: string): number {
+  const norm = (criticality || '').trim().toLowerCase();
+  if (norm === 'high') return 0;
+  if (norm === 'low') return 1;
+  if (norm) return 2;
+  return 3;
+}
+
+function sortAllergiesByCriticalityAndDate(list: Allergy[]): Allergy[] {
+  return [...list].sort((a, b) => {
+    const rankDiff = allergyCriticalityRank(a.criticality) - allergyCriticalityRank(b.criticality);
+    if (rankDiff !== 0) return rankDiff;
+    const parsedA = a.recordedDate ? Date.parse(a.recordedDate) : Number.NEGATIVE_INFINITY;
+    const parsedB = b.recordedDate ? Date.parse(b.recordedDate) : Number.NEGATIVE_INFINITY;
+    const safeA = Number.isNaN(parsedA) ? Number.NEGATIVE_INFINITY : parsedA;
+    const safeB = Number.isNaN(parsedB) ? Number.NEGATIVE_INFINITY : parsedB;
+    if (safeB !== safeA) return safeB - safeA;
+    return (a.fhirId || '').localeCompare(b.fhirId || '');
+  });
+}
+
 const PatientDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -443,7 +464,8 @@ const PatientDetail: React.FC = () => {
   }
 
   const age = calculateAgeYears(patient.birthDate);
-  const hasHighCriticalityAllergy = allergies.some((a) => a.criticality?.toLowerCase() === 'high');
+  const sortedAllergies = sortAllergiesByCriticalityAndDate(allergies);
+  const hasHighCriticalityAllergy = sortedAllergies.some((a) => a.criticality?.toLowerCase() === 'high');
 
   return (
     <Box>
@@ -576,7 +598,7 @@ const PatientDetail: React.FC = () => {
 
       {/* Prominent Allergies Banner right under Patient Header */}
       <Box sx={{ mb: 2.5 }} data-testid="allergy-banner">
-        {allergies.length === 0 ? (
+        {sortedAllergies.length === 0 ? (
           <Alert severity="info" icon={<ShieldAlert size={18} aria-hidden="true" />}>
             <strong>Allergies:</strong> No allergy information recorded
           </Alert>
@@ -589,7 +611,7 @@ const PatientDetail: React.FC = () => {
               <Typography variant="body2" sx={{ fontWeight: 700, mr: 0.5 }}>
                 Allergies:
               </Typography>
-              {allergies.map((allergy) => {
+              {sortedAllergies.map((allergy) => {
                 const isHigh = allergy.criticality?.toLowerCase() === 'high';
                 const labelBase = allergy.substanceDisplay || allergy.substanceCode || 'Unknown substance';
                 const crit = allergy.criticality ? ` (${allergy.criticality})` : '';

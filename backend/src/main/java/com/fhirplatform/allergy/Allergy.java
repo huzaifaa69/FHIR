@@ -5,11 +5,29 @@ import com.fhirplatform.patient.Patient;
 import jakarta.persistence.*;
 
 import java.time.Instant;
+import java.util.Comparator;
+import java.util.Locale;
 import java.util.UUID;
 
 @Entity
 @Table(name = "allergies")
 public class Allergy {
+
+    public static int criticalityRank(String criticality) {
+        if (criticality == null || criticality.isBlank()) {
+            return 3;
+        }
+        return switch (criticality.trim().toLowerCase(Locale.ROOT)) {
+            case "high" -> 0;
+            case "low" -> 1;
+            default -> 2;
+        };
+    }
+
+    public static final Comparator<Allergy> CRITICALITY_THEN_DATE_COMPARATOR =
+            Comparator.comparingInt((Allergy a) -> criticalityRank(a.getCriticality()))
+                    .thenComparing(Allergy::getRecordedDate, Comparator.nullsLast(Comparator.reverseOrder()))
+                    .thenComparing(Allergy::getFhirId, Comparator.nullsLast(Comparator.naturalOrder()));
 
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)

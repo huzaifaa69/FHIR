@@ -166,4 +166,25 @@ class ClinicalApiIntegrationTest {
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].fhirId").value("mock-allergy-1"));
     }
+
+    @Test
+    @WithMockUser(username = "clinical-staff@test.com", roles = "STAFF")
+    void getAllergiesSortsHighCriticalityFirstThenNewestRecordedDate() throws Exception {
+        Patient opd8 = patientRepository.save(new Patient("opd-patient-8", "Padmavathi", "Kommireddy", LocalDate.of(1954, 1, 10), "female"));
+        assignmentRepository.save(new UserPatientAssignment(staffUser, opd8));
+
+        mockMvc.perform(post("/api/patients/" + opd8.getId() + "/clinical/sync").with(csrf()))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/patients/" + opd8.getId() + "/clinical/allergies"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(3))
+                .andExpect(jsonPath("$[0].fhirId").value("opd8-alg-1"))
+                .andExpect(jsonPath("$[0].substanceDisplay").value("Penicillin"))
+                .andExpect(jsonPath("$[0].criticality").value("high"))
+                .andExpect(jsonPath("$[1].fhirId").value("opd8-alg-3"))
+                .andExpect(jsonPath("$[1].substanceDisplay").value("Diclofenac"))
+                .andExpect(jsonPath("$[2].fhirId").value("opd8-alg-2"))
+                .andExpect(jsonPath("$[2].substanceDisplay").value("Sulfamethoxazole"));
+    }
 }

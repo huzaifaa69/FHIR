@@ -483,7 +483,7 @@ class AiSummaryStatementParserTest {
     }
 
     @Test
-    void removesNotInTheRecordBesideRealStatementAndFlagsBareYesNoWithNote() {
+    void removesNotInTheRecordBesideRealStatementAndReplacesBareUncitedYesNoWithNotInRecord() {
         SourceReference bpRef = new SourceReference("Observation", "opd6-obs-bp-1", "2026-12-05");
         List<SourceReference> allowed = List.of(bpRef);
 
@@ -496,14 +496,13 @@ class AiSummaryStatementParserTest {
         assertThat(mixed.get(0).verified()).isTrue();
         assertThat(mixed.get(0).sources()).containsExactly(bpRef);
 
-        // Bare "No" or "Yes" with no source tag -> verified=false + explicit clinician warning note
+        // Bare "No" or "Yes" with no valid source -> NEVER display bare Yes/No; replace with "Not in the record"
         for (String bare : List.of("No", "No.", "Yes", "Yes!")) {
             List<SummaryStatement> parsed = parser.parse("- " + bare, allowed);
             assertThat(parsed).hasSize(1);
-            assertThat(parsed.get(0).verified()).isFalse();
+            assertThat(parsed.get(0).text()).isEqualTo("Not in the record");
+            assertThat(parsed.get(0).verified()).isTrue();
             assertThat(parsed.get(0).sources()).isEmpty();
-            assertThat(parsed.get(0).note())
-                    .isEqualTo("The AI gave this answer without a source - check the records");
         }
     }
 }

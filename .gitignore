@@ -66,6 +66,7 @@ synthea-with-dependencies.jar
 
 # ===== AI Summary Evaluation Outputs =====
 evaluation/*.csv
+!evaluation/questions_regression.csv
 evaluation/__pycache__/
 
 # ===== Local Demo Runtime PIDs & Logs =====

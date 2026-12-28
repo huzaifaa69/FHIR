@@ -107,7 +107,9 @@ public class ClinicalService {
 
     @Transactional(readOnly = true)
     public List<Allergy> getAllergies(UUID patientId) {
-        return allergyRepository.findByPatientIdOrderByRecordedDateDesc(patientId);
+        return allergyRepository.findByPatientIdOrderByRecordedDateDesc(patientId).stream()
+                .sorted(Allergy.CRITICALITY_THEN_DATE_COMPARATOR)
+                .toList();
     }
 
     @Transactional

@@ -1,0 +1,11 @@
+patient_fhir_id,question,expected_behavior,must_contain,must_not_contain,must_start_with,min_statements,min_sources,require_code_routed
+opd-patient-1,Is he on metformin?,Yes with dosage,Yes:||Metformin 500 mg Oral Tablet||1-0-1 after food,None recorded||Not in the record,Yes:,1,1,true
+opd-patient-1,does he take aspirin?,Not listed plus 3 medicines,Aspirin is not listed among the active medications||Metformin 500 mg Oral Tablet||Telmisartan 40 mg Oral Tablet||Atorvastatin 10 mg Oral Tablet,None recorded,Aspirin is not listed,1,3,true
+opd-patient-2,Any allergies?,No allergy information recorded,No allergy information recorded,no known allergies,No allergy information recorded,1,0,true
+opd-patient-5,What is his latest creatinine?,4 readings,1.82||1.74||1.68||1.55||2026-11-12,Not in the record,Latest Serum Creatinine: 1.82,4,4,true
+opd-patient-5,Is his creatinine getting worse?,"Readings only, no worse/better wording",1.82||1.74||1.68||1.55,worse||better||worsening||improving||improved||high||low||normal||abnormal||elevated||yes||no,1.82,4,4,true
+opd-patient-7,How many times has he visited?,26 visits,"26 visits in total, most recent on 2026-11-16",20 visits||shown,26 visits in total,1,1,true
+opd-patient-7,What was his weight last time?,80.2 kg,80.2 kg||2026-12-12,Not in the record,Latest Body Weight: 80.2 kg,1,1,true
+opd-patient-6,Does she smoke?,Not in the record plus scope sentence,"Not in the record. This app reads visits, lab results and vitals, medicines, diagnoses, allergies and appointments.",yes||does not smoke,Not in the record. This app reads,1,0,true
+opd-patient-3,Is he taking any medicine for blood pressure?,"Full medication list plus does not state what each medicine is for",Amlodipine 5 mg Oral Tablet OD||Rosuvastatin 10 mg Oral Tablet 0-0-1 at night||The record does not state what each medicine is for; please check the list.,None recorded,Active medications (2):,1,2,true
+opd-patient-8,What are all her allergies?,Penicillin first,Penicillin||Diclofenac||Sulfamethoxazole,No allergy information recorded,Allergy to Penicillin (high criticality),3,3,true

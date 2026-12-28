@@ -258,8 +258,7 @@ public class PatientContextBuilder {
                 .limit(maxRecordsPerType)
                 .toList();
         List<Allergy> recentAllergies = activeAllergies.stream()
-                .sorted(Comparator.comparing(Allergy::getRecordedDate, Comparator.nullsLast(Comparator.reverseOrder()))
-                        .thenComparing(Allergy::getFhirId, Comparator.nullsLast(Comparator.naturalOrder())))
+                .sorted(Allergy.CRITICALITY_THEN_DATE_COMPARATOR)
                 .limit(maxRecordsPerType)
                 .toList();
 
@@ -348,23 +347,21 @@ public class PatientContextBuilder {
         }
         recordsText.append("\n\n");
 
-        // Deterministic record counts computed in code so the model does not count manually
+        // Deterministic record counts computed in code so the model does not count manually.
+        // Present only database totals (never capped "shown X of Y" visit counts).
         recordsText.append("--- RECORD COUNTS ---\n");
-        recordsText.append(formatCountLine("Allergies", recentAllergies.size(), activeAllergies.size())).append("\n");
-        recordsText.append(formatCountLine("Active conditions", recentConditions.size(), activeConditions.size())).append("\n");
-        recordsText.append(formatCountLine("Encounters", recentEncounters.size(), safeEncounters.size()));
-        if (!recentEncounters.isEmpty()) {
-            recordsText.append(" Breakdown of shown encounters: ")
-                    .append(formatEncounterClassBreakdown(recentEncounters))
-                    .append(".");
-            String latestVisitDate = formatDate(recentEncounters.get(0).getStartTime());
+        recordsText.append(formatCountLine("allergies", recentAllergies.size(), activeAllergies.size())).append("\n");
+        recordsText.append(formatCountLine("active conditions", recentConditions.size(), activeConditions.size())).append("\n");
+        recordsText.append(formatCountLine("encounters", recentEncounters.size(), safeEncounters.size()));
+        if (!allSortedEncounters.isEmpty()) {
+            String latestVisitDate = formatDate(allSortedEncounters.get(0).getStartTime());
             if (latestVisitDate != null) {
                 recordsText.append(" Latest visit date: ").append(latestVisitDate).append(".");
             }
         }
         recordsText.append("\n");
-        recordsText.append(formatCountLine("Observations", recentObservations.size(), safeObservations.size())).append("\n");
-        recordsText.append(formatCountLine("Active medications", recentMedications.size(), activeMedications.size())).append("\n\n");
+        recordsText.append(formatCountLine("observations", recentObservations.size(), safeObservations.size())).append("\n");
+        recordsText.append(formatCountLine("active medications", recentMedications.size(), activeMedications.size())).append("\n\n");
 
         // Allergies — shown prominently first
         recordsText.append("--- ALLERGIES ---\n");
@@ -1000,22 +997,9 @@ public class PatientContextBuilder {
 
     private String formatCountLine(String label, int shown, int total) {
         if (shown < total) {
-            return label + " shown: " + shown + " of " + total + " total (most recent only).";
+            return "Total " + label + ": " + total + "; the list below shows the " + shown + " most recent.";
         }
-        return label + " shown: " + shown + " of " + total + " total.";
-    }
-
-    private String formatEncounterClassBreakdown(List<Encounter> encounters) {
-        Map<String, Integer> counts = new LinkedHashMap<>();
-        for (Encounter enc : encounters) {
-            String label = translateEncounterClass(enc.getClassCode());
-            counts.merge(label, 1, Integer::sum);
-        }
-        List<String> parts = new ArrayList<>();
-        for (Map.Entry<String, Integer> entry : counts.entrySet()) {
-            parts.add(entry.getKey() + ": " + entry.getValue());
-        }
-        return String.join(", ", parts);
+        return "Total " + label + ": " + total + ".";
     }
 
     private String formatDate(Instant instant) {

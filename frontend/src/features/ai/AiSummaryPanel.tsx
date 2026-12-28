@@ -36,9 +36,10 @@ interface AiSummaryPanelProps {
 }
 
 const DEFAULT_DISCLAIMER = 'AI-generated summary. Verify against the source records.';
+const CODE_ROUTED_NOTE =
+  'Looked up directly from the records. Verify against the source records.';
 const QUESTION_SCOPE_NOTE =
   'Answers use the most recent records plus all readings of any test named in the question.';
-const BARE_YES_NO_NOTE = 'The AI gave this answer without a source - check the records';
 const LABEL_CODE_ROUTED = 'Looked up from the records';
 const LABEL_WRITTEN_BY_AI = 'Written by the AI (check the sources)';
 const POLL_INTERVAL_MS = 3000;
@@ -116,9 +117,12 @@ function renderSourceChips(sources: AiSourceReference[] | undefined) {
 
 function renderAnswerStatements(statements: AiSummaryStatement[], fallbackSummary: string) {
   if (statements.length === 0) {
+    const safeFallback = /^(?:yes|no)[.!?]*$/i.test((fallbackSummary || '').trim())
+      ? 'Not in the record'
+      : fallbackSummary;
     return (
       <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', mb: 2, lineHeight: 1.6 }}>
-        {fallbackSummary}
+        {safeFallback}
       </Typography>
     );
   }
@@ -126,12 +130,13 @@ function renderAnswerStatements(statements: AiSummaryStatement[], fallbackSummar
   return (
     <Box component="ul" sx={{ pl: 2.5, mt: 0, mb: 2 }}>
       {statements.map((stmt, idx) => {
-        const isNotInRecord = stmt.text === 'Not in the record';
         const isBareYesNo =
           (!stmt.sources || stmt.sources.length === 0) &&
           /^(?:yes|no)[.!?]*$/i.test(stmt.text.trim());
-        const isUnverified = !isNotInRecord && (stmt.verified === false || isBareYesNo);
-        const warningNote = stmt.note || (isBareYesNo ? BARE_YES_NO_NOTE : undefined);
+        const displayText = isBareYesNo ? 'Not in the record' : stmt.text;
+        const isNotInRecord = displayText === 'Not in the record';
+        const isUnverified = !isNotInRecord && stmt.verified === false;
+        const warningNote = isNotInRecord ? undefined : stmt.note;
 
         return (
           <Box
@@ -161,7 +166,7 @@ function renderAnswerStatements(statements: AiSummaryStatement[], fallbackSummar
                   color: isNotInRecord || isUnverified ? 'text.secondary' : 'text.primary',
                 }}
               >
-                {stmt.text}
+                {displayText}
               </Typography>
               {isUnverified && (
                 <Tooltip title="No matching source record. Check manually.">
@@ -797,157 +802,169 @@ const AiSummaryPanel: React.FC<AiSummaryPanelProps> = ({ patientId }) => {
           </Alert>
         )}
 
-        {answerData && (
-          <Box data-testid="ai-answer-section">
-            <Alert severity="warning" icon={<AlertTriangle size={18} />} sx={{ mb: 2 }}>
-              <strong>{answerData.disclaimer || DEFAULT_DISCLAIMER}</strong> Summarizes existing
-              records only — does not diagnose or suggest treatment.
-            </Alert>
-
-            <Box
-              sx={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: 1,
-                mb: 1.5,
-              }}
-            >
-              {submittedQuestion ? (
-                <Typography variant="subtitle2" sx={{ fontWeight: 600, color: 'text.primary' }}>
-                  Question: {submittedQuestion}
-                </Typography>
-              ) : (
-                <span />
-              )}
-              <Chip
-                data-testid="answer-origin-label"
-                icon={
-                  isCodeRoutedAnswer(answerData.generatedBy) ? (
-                    <ClipboardList size={14} />
-                  ) : (
-                    <Bot size={14} />
-                  )
-                }
-                label={
-                  isCodeRoutedAnswer(answerData.generatedBy)
-                    ? LABEL_CODE_ROUTED
-                    : LABEL_WRITTEN_BY_AI
-                }
-                size="small"
-                color={isCodeRoutedAnswer(answerData.generatedBy) ? 'success' : 'warning'}
-                variant="outlined"
-                sx={{ bgcolor: 'white', fontWeight: 600, fontSize: '0.75rem' }}
-              />
-            </Box>
-
-            {renderAnswerStatements(answerStatements, answerData.summary)}
-
-            <Box
-              data-testid="question-scope-note"
-              sx={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 0.75,
-                mt: 1.5,
-                p: 1.25,
-                borderRadius: 1,
-                bgcolor: 'white',
-                border: '1px solid',
-                borderColor: 'grey.200',
-              }}
-            >
-              <Info size={14} style={{ color: '#005ea2', flexShrink: 0 }} />
-              <Typography variant="caption" color="text.secondary">
-                {QUESTION_SCOPE_NOTE}
-              </Typography>
-            </Box>
-
-            <Divider sx={{ my: 2 }} />
-
-            <Box
-              sx={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: 1.5,
-              }}
-            >
-              <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
-                Clinician verification:
-              </Typography>
-              <Box sx={{ display: 'flex', gap: 1 }}>
-                <Button
-                  size="small"
-                  variant={feedbackStatus === 'accurate' ? 'contained' : 'outlined'}
-                  color="success"
-                  startIcon={<ThumbsUp size={15} />}
-                  onClick={() => handleFeedback(answerData.auditLogId, true)}
-                  disabled={feedbackSubmitting || !answerData.auditLogId}
-                >
-                  Mark Accurate
-                </Button>
-                <Button
-                  size="small"
-                  variant={feedbackStatus === 'inaccurate' ? 'contained' : 'outlined'}
-                  color="error"
-                  startIcon={<ThumbsDown size={15} />}
-                  onClick={() => handleFeedback(answerData.auditLogId, false)}
-                  disabled={feedbackSubmitting || !answerData.auditLogId}
-                >
-                  Mark Inaccurate
-                </Button>
-              </Box>
-            </Box>
-
-            {feedbackStatus && (
-              <Alert
-                severity={feedbackStatus === 'accurate' ? 'success' : 'info'}
-                sx={{ mt: 1.5 }}
-              >
-                Feedback saved: marked as {feedbackStatus}.
-              </Alert>
-            )}
-            {feedbackError && (
-              <Alert severity="error" sx={{ mt: 1.5 }}>
-                {feedbackError}
-              </Alert>
-            )}
-
-            <Box
-              sx={{
-                mt: 2,
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: 1,
-                color: 'text.secondary',
-                fontSize: '0.75rem',
-              }}
-            >
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <Typography variant="caption">Source: {answerData.generatedBy}</Typography>
-                {answerData.cached && (
-                  <Chip
-                    label="From cache"
-                    size="small"
-                    color="default"
-                    variant="outlined"
-                    sx={{ height: 20, fontSize: '0.7rem' }}
-                  />
+        {answerData &&
+          (() => {
+            const codeRouted = isCodeRoutedAnswer(answerData.generatedBy);
+            return (
+              <Box data-testid="ai-answer-section">
+                {!codeRouted && (
+                  <Alert
+                    severity="warning"
+                    icon={<AlertTriangle size={18} />}
+                    data-testid="ai-generated-banner"
+                    sx={{ mb: 2 }}
+                  >
+                    <strong>{answerData.disclaimer || DEFAULT_DISCLAIMER}</strong> Summarizes existing
+                    records only — does not diagnose or suggest treatment.
+                  </Alert>
                 )}
+
+                <Box
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 1,
+                    mb: codeRouted ? 0.75 : 1.5,
+                  }}
+                >
+                  {submittedQuestion ? (
+                    <Typography variant="subtitle2" sx={{ fontWeight: 600, color: 'text.primary' }}>
+                      Question: {submittedQuestion}
+                    </Typography>
+                  ) : (
+                    <span />
+                  )}
+                  <Chip
+                    data-testid="answer-origin-label"
+                    icon={codeRouted ? <ClipboardList size={14} /> : <Bot size={14} />}
+                    label={codeRouted ? LABEL_CODE_ROUTED : LABEL_WRITTEN_BY_AI}
+                    size="small"
+                    color={codeRouted ? 'success' : 'warning'}
+                    variant="outlined"
+                    sx={{ bgcolor: 'white', fontWeight: 600, fontSize: '0.75rem' }}
+                  />
+                </Box>
+
+                {codeRouted && (
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    data-testid="code-routed-note"
+                    sx={{ display: 'block', mb: 1.5 }}
+                  >
+                    {CODE_ROUTED_NOTE}
+                  </Typography>
+                )}
+
+                {renderAnswerStatements(answerStatements, answerData.summary)}
+
+                <Box
+                  data-testid="question-scope-note"
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 0.75,
+                    mt: 1.5,
+                    p: 1.25,
+                    borderRadius: 1,
+                    bgcolor: 'white',
+                    border: '1px solid',
+                    borderColor: 'grey.200',
+                  }}
+                >
+                  <Info size={14} style={{ color: '#005ea2', flexShrink: 0 }} />
+                  <Typography variant="caption" color="text.secondary">
+                    {QUESTION_SCOPE_NOTE}
+                  </Typography>
+                </Box>
+
+                <Divider sx={{ my: 2 }} />
+
+                <Box
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 1.5,
+                  }}
+                >
+                  <Typography variant="body2" color="text.secondary" sx={{ fontWeight: 500 }}>
+                    Clinician verification:
+                  </Typography>
+                  <Box sx={{ display: 'flex', gap: 1 }}>
+                    <Button
+                      size="small"
+                      variant={feedbackStatus === 'accurate' ? 'contained' : 'outlined'}
+                      color="success"
+                      startIcon={<ThumbsUp size={15} />}
+                      onClick={() => handleFeedback(answerData.auditLogId, true)}
+                      disabled={feedbackSubmitting || !answerData.auditLogId}
+                    >
+                      Mark Accurate
+                    </Button>
+                    <Button
+                      size="small"
+                      variant={feedbackStatus === 'inaccurate' ? 'contained' : 'outlined'}
+                      color="error"
+                      startIcon={<ThumbsDown size={15} />}
+                      onClick={() => handleFeedback(answerData.auditLogId, false)}
+                      disabled={feedbackSubmitting || !answerData.auditLogId}
+                    >
+                      Mark Inaccurate
+                    </Button>
+                  </Box>
+                </Box>
+
+                {feedbackStatus && (
+                  <Alert
+                    severity={feedbackStatus === 'accurate' ? 'success' : 'info'}
+                    sx={{ mt: 1.5 }}
+                  >
+                    Feedback saved: marked as {feedbackStatus}.
+                  </Alert>
+                )}
+                {feedbackError && (
+                  <Alert severity="error" sx={{ mt: 1.5 }}>
+                    {feedbackError}
+                  </Alert>
+                )}
+
+                <Box
+                  sx={{
+                    mt: 2,
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 1,
+                    color: 'text.secondary',
+                    fontSize: '0.75rem',
+                  }}
+                >
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <Typography variant="caption">Source: {answerData.generatedBy}</Typography>
+                    {answerData.cached && (
+                      <Chip
+                        label="From cache"
+                        size="small"
+                        color="default"
+                        variant="outlined"
+                        sx={{ height: 20, fontSize: '0.7rem' }}
+                      />
+                    )}
+                  </Box>
+                  <Typography variant="caption">
+                    {answerData.generatedAt
+                      ? `Generated at ${new Date(answerData.generatedAt).toLocaleString()}`
+                      : ''}
+                  </Typography>
+                </Box>
               </Box>
-              <Typography variant="caption">
-                {answerData.generatedAt
-                  ? `Generated at ${new Date(answerData.generatedAt).toLocaleString()}`
-                  : ''}
-              </Typography>
-            </Box>
-          </Box>
-        )}
+            );
+          })()}
       </Paper>
     </Box>
   );

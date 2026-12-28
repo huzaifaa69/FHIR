@@ -173,10 +173,12 @@ class PatientContextBuilderTest {
 
         assertThat(prompt).contains("Do NOT count records by yourself");
         assertThat(prompt).contains("--- RECORD COUNTS ---");
-        assertThat(prompt).contains("Encounters shown: 20 of 23 total (most recent only).");
+        assertThat(prompt).contains("Total encounters: 23; the list below shows the 20 most recent.");
         assertThat(prompt).contains("Latest visit date: 2026-01-23.");
-        assertThat(prompt).contains("Observations shown: 20 of 25 total (most recent only).");
-        assertThat(prompt).contains("Active medications shown: 2 of 2 total.");
+        assertThat(prompt).contains("Total observations: 25; the list below shows the 20 most recent.");
+        assertThat(prompt).contains("Total active medications: 2.");
+        assertThat(prompt).doesNotContain("Encounters shown:");
+        assertThat(prompt).doesNotContain("Breakdown of shown encounters:");
     }
 
     @Test
@@ -231,8 +233,8 @@ class PatientContextBuilderTest {
         PatientContext context = capBuilder.buildContext(patient, List.of(), List.of(), medications, conditions, allergies, "List active conditions, allergies, and medications.");
         String prompt = context.promptText();
 
-        assertThat(prompt).contains("Allergies shown: 2 of 3 total (most recent only).");
-        assertThat(prompt).contains("Active conditions shown: 2 of 3 total (most recent only).");
+        assertThat(prompt).contains("Total allergies: 3; the list below shows the 2 most recent.");
+        assertThat(prompt).contains("Total active conditions: 3; the list below shows the 2 most recent.");
         assertThat(prompt).contains("[AllergyIntolerance/alg-new-2 | 2026-01-03]");
         assertThat(prompt).contains("[AllergyIntolerance/alg-new-1 | 2026-01-02]");
         assertThat(prompt).doesNotContain("AllergyIntolerance/alg-old");
@@ -258,7 +260,7 @@ class PatientContextBuilderTest {
         PatientContext context = builder.buildContext(patient, List.of(), List.of(), List.of(), List.of(), List.of(), "Does she have any allergies?");
         String prompt = context.promptText();
 
-        assertThat(prompt).contains("Allergies shown: 0 of 0 total.");
+        assertThat(prompt).contains("Total allergies: 0.");
         assertThat(prompt).contains("--- ALLERGIES ---\nNo allergy information recorded.");
 
         List<SummaryStatement> facts = context.recordFacts();
@@ -489,8 +491,8 @@ class PatientContextBuilderTest {
 
         PatientContext context = builder.buildContext(patient, observations, List.of(), List.of(), "Summarize labs.");
 
-        // 1. LLM prompt MUST remain capped at 20 observations
-        assertThat(context.promptText()).contains("Observations shown: 20 of 35 total (most recent only).");
+        // 1. LLM prompt MUST remain capped at 20 observations while showing total counts only
+        assertThat(context.promptText()).contains("Total observations: 35; the list below shows the 20 most recent.");
         assertThat(context.sourceReferences().stream()
                 .filter(s -> "Observation".equals(s.resourceType()))
                 .count()).isEqualTo(20);
@@ -550,9 +552,10 @@ class PatientContextBuilderTest {
         assertThat(ctx26.sourceReferences().stream().filter(s -> "Encounter".equals(s.resourceType())).count())
                 .isEqualTo(20);
 
-        // Full question mode keeps the 20-record cap in RECORD COUNTS
+        // Full question mode presents database totals only (never capped "shown X of Y")
         PatientContext ctx26Question = builder.buildContext(patient, List.of(), twentySix, List.of(), "How many visits?");
-        assertThat(ctx26Question.promptText()).contains("Encounters shown: 20 of 26 total (most recent only).");
+        assertThat(ctx26Question.promptText()).contains("Total encounters: 26; the list below shows the 20 most recent.");
+        assertThat(ctx26Question.promptText()).doesNotContain("Encounters shown:");
 
         SummaryStatement visits26 = ctx26.recordFacts().stream()
                 .filter(s -> s.text().startsWith("Visits:"))
@@ -706,5 +709,35 @@ class PatientContextBuilderTest {
         assertThat(matchedBp).hasSize(12);
         assertThat(matchedBp.get(0).getFhirId()).isEqualTo("bp-0");
         assertThat(matchedBp.get(11).getFhirId()).isEqualTo("bp-11");
+    }
+
+    @Test
+    void sortsAllergiesByCriticalityHighFirstThenNewestDateInSnapshotAndPrompt() {
+        Patient patient = new Patient("opd-patient-8", "Padmavathi", "Kommireddy", LocalDate.of(1954, 1, 10), "female");
+        List<Allergy> allergies = List.of(
+                new Allergy("opd8-alg-2", patient, "10180", "Sulfamethoxazole", "active", "low",
+                        "Skin rash", Instant.parse("2025-02-05T10:20:00Z")),
+                new Allergy("opd8-alg-3", patient, "3355", "Diclofenac", "active", "low",
+                        "Gastric irritation", Instant.parse("2025-08-10T11:20:00Z")),
+                new Allergy("opd8-alg-1", patient, "7980", "Penicillin", "active", "high",
+                        "Anaphylaxis and facial swelling", Instant.parse("2025-02-05T10:20:00Z"))
+        );
+
+        PatientContext ctx = builder.buildContext(patient, List.of(), List.of(), List.of(), List.of(), allergies, "Summarize chart.");
+
+        List<SummaryStatement> allergyFacts = ctx.recordFacts().stream()
+                .filter(s -> s.text().startsWith("Allergy to "))
+                .toList();
+        assertThat(allergyFacts).hasSize(3);
+        assertThat(allergyFacts.get(0).text()).startsWith("Allergy to Penicillin (high criticality)");
+        assertThat(allergyFacts.get(1).text()).startsWith("Allergy to Diclofenac (low criticality)");
+        assertThat(allergyFacts.get(2).text()).startsWith("Allergy to Sulfamethoxazole (low criticality)");
+
+        String prompt = ctx.promptText();
+        int penPos = prompt.indexOf("AllergyIntolerance/opd8-alg-1");
+        int dicPos = prompt.indexOf("AllergyIntolerance/opd8-alg-3");
+        int sulPos = prompt.indexOf("AllergyIntolerance/opd8-alg-2");
+        assertThat(penPos).isGreaterThan(-1).isLessThan(dicPos);
+        assertThat(dicPos).isLessThan(sulPos);
     }
 }

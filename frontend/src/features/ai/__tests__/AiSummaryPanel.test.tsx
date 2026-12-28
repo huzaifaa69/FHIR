@@ -184,11 +184,16 @@ describe('AiSummaryPanel', () => {
                 origin: 'ai',
               },
               {
+                text: 'Patient reports mild occasional dizziness.',
+                sources: [],
+                verified: false,
+                origin: 'ai',
+              },
+              {
                 text: 'No',
                 sources: [],
                 verified: false,
                 origin: 'ai',
-                note: 'The AI gave this answer without a source - check the records',
               },
               {
                 text: 'Not in the record',
@@ -241,15 +246,15 @@ describe('AiSummaryPanel', () => {
     expect(within(answerBlock).getByTestId('answer-origin-label')).toHaveTextContent(
       'Written by the AI (check the sources)'
     );
-    expect(
-      within(answerBlock).getByText(/AI-generated summary\. Verify against the source records\./i)
-    ).toBeInTheDocument();
-    expect(within(answerBlock).getByText('Latest Hemoglobin A1c is 7.2 % on 2026-11-18.')).toBeInTheDocument();
-    expect(within(answerBlock).getByText('No')).toBeInTheDocument();
-    expect(within(answerBlock).getByTestId('statement-warning-note')).toHaveTextContent(
-      'The AI gave this answer without a source - check the records'
+    expect(within(answerBlock).getByTestId('ai-generated-banner')).toHaveTextContent(
+      /AI-generated summary\. Verify against the source records\./i
     );
-    expect(within(answerBlock).getByText('Not in the record')).toBeInTheDocument();
+    expect(within(answerBlock).queryByTestId('code-routed-note')).not.toBeInTheDocument();
+    expect(within(answerBlock).getByText('Latest Hemoglobin A1c is 7.2 % on 2026-11-18.')).toBeInTheDocument();
+    expect(within(answerBlock).getByText('Patient reports mild occasional dizziness.')).toBeInTheDocument();
+    // Bare uncited "No" is defensively rendered as "Not in the record", never bare "No"
+    expect(within(answerBlock).queryByText(/^No$/)).not.toBeInTheDocument();
+    expect(within(answerBlock).getAllByText('Not in the record')).toHaveLength(2);
     expect(within(answerBlock).getByText('Observation/opd1-obs-a1c-4 (2026-11-18)')).toBeInTheDocument();
 
     // Visible scope note under every question answer
@@ -313,6 +318,11 @@ describe('AiSummaryPanel', () => {
     expect(within(answerBlock).getByTestId('answer-origin-label')).toHaveTextContent(
       'Looked up from the records'
     );
+    expect(within(answerBlock).getByTestId('code-routed-note')).toHaveTextContent(
+      'Looked up directly from the records. Verify against the source records.'
+    );
+    expect(within(answerBlock).queryByTestId('ai-generated-banner')).not.toBeInTheDocument();
+    expect(within(answerBlock).queryByText(/AI-generated summary/i)).not.toBeInTheDocument();
     expect(
       within(answerBlock).getByText('Allergy to Penicillin (high criticality) — Generalized skin rash and hives.')
     ).toBeInTheDocument();

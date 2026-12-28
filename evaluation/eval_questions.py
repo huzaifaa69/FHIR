@@ -633,6 +633,154 @@ def print_before_after_comparison(v1_path: Path, v2_rows: list[dict[str, str]]) 
     print(f"{'Total evaluation time (seconds)':<42} {b['total_s']:>14.2f} {a['total_s']:>14.2f}")
 
 
+def _split_pipe_list(raw: str | None) -> list[str]:
+    if not raw:
+        return []
+    return [part.strip() for part in raw.split("||") if part.strip()]
+
+
+def _contains_forbidden_term(answer: str, term: str) -> bool:
+    if not term:
+        return False
+    pattern = re.escape(term)
+    if term[0].isalnum():
+        pattern = r"\b" + pattern
+    if term[-1].isalnum():
+        pattern = pattern + r"\b"
+    return bool(re.search(pattern, answer, flags=re.IGNORECASE))
+
+
+def run_regression(
+    client: ApiClient,
+    by_fhir_id: dict[str, dict[str, Any]],
+    regression_path: Path,
+    timeout: int,
+    retries: int,
+) -> int:
+    if not regression_path.exists():
+        print(f"ERROR: Regression file not found: {regression_path}", file=sys.stderr)
+        return 1
+
+    with regression_path.open("r", encoding="utf-8", newline="") as f:
+        cases = list(csv.DictReader(f))
+    if not cases:
+        print(f"ERROR: No regression cases found in {regression_path}", file=sys.stderr)
+        return 1
+
+    print(f"\nRunning {len(cases)} regression cases from {regression_path.name} ...", flush=True)
+    rows_out: list[dict[str, str]] = []
+    failed_count = 0
+
+    for idx, case in enumerate(cases, start=1):
+        fid = clean_one_line(case.get("patient_fhir_id"))
+        question = clean_one_line(case.get("question"))
+        expected_behavior = clean_one_line(case.get("expected_behavior"))
+        must_contain = _split_pipe_list(case.get("must_contain"))
+        must_not_contain = _split_pipe_list(case.get("must_not_contain"))
+        must_start_with = clean_one_line(case.get("must_start_with"))
+        min_statements = int(case.get("min_statements") or 1)
+        min_sources = int(case.get("min_sources") or 0)
+        require_code_routed = (case.get("require_code_routed") or "false").strip().lower() == "true"
+
+        patient = by_fhir_id.get(fid)
+        if not patient:
+            failed_count += 1
+            rows_out.append(
+                {
+                    "idx": str(idx),
+                    "patient": fid,
+                    "question": question,
+                    "status": "FAIL",
+                    "time_s": "0.00",
+                    "route": "N/A",
+                    "answer": "",
+                    "reason": f"Patient {fid} not found",
+                }
+            )
+            continue
+
+        pid = patient["id"]
+        t0 = time.monotonic()
+        resp = call_summary_with_retry(client, pid, question, timeout=timeout, retries=retries)
+        elapsed = time.monotonic() - t0
+
+        all_stmts = resp.get("statements") or []
+        ai_stmts = [s for s in all_stmts if (clean_one_line(s.get("origin")) or "ai") != "records"]
+        if not ai_stmts:
+            ai_stmts = [{"text": clean_one_line(resp.get("summary")), "sources": [], "verified": False}]
+
+        texts = [clean_one_line(s.get("text")) for s in ai_stmts if clean_one_line(s.get("text"))]
+        answer = " | ".join(texts) if len(texts) > 1 else (texts[0] if texts else "")
+        first_stmt_text = texts[0] if texts else ""
+        generated_by = clean_one_line(resp.get("generatedBy"))
+        all_verified = all(bool(s.get("verified")) for s in ai_stmts)
+
+        unique_sources: set[tuple[str, str]] = set()
+        for s in ai_stmts:
+            for src in s.get("sources") or []:
+                rtype = clean_one_line(src.get("resourceType")).lower()
+                rid = clean_one_line(src.get("resourceId"))
+                if rtype != "system":
+                    unique_sources.add((rtype, rid))
+
+        reasons: list[str] = []
+        if not all_verified:
+            reasons.append("verified=false")
+        if require_code_routed and "code-routed" not in generated_by.lower():
+            reasons.append(f"expected code-routed, got '{generated_by}'")
+        if len(ai_stmts) < min_statements:
+            reasons.append(f"expected >={min_statements} statements, got {len(ai_stmts)}")
+        if len(unique_sources) < min_sources:
+            reasons.append(f"expected >={min_sources} record sources, got {len(unique_sources)}")
+        if must_start_with and not first_stmt_text.startswith(must_start_with):
+            reasons.append(f"expected start '{must_start_with}', got '{first_stmt_text}'")
+        for req in must_contain:
+            if req not in answer:
+                reasons.append(f"missing '{req}'")
+        for forb in must_not_contain:
+            if _contains_forbidden_term(answer, forb):
+                reasons.append(f"contained forbidden '{forb}'")
+
+        status = "PASS" if not reasons else "FAIL"
+        if status == "FAIL":
+            failed_count += 1
+
+        rows_out.append(
+            {
+                "idx": str(idx),
+                "patient": fid,
+                "question": question,
+                "expected": expected_behavior,
+                "status": status,
+                "time_s": f"{elapsed:.2f}",
+                "route": "code" if "code-routed" in generated_by.lower() else generated_by,
+                "stmts": str(len(ai_stmts)),
+                "sources": str(len(unique_sources)),
+                "answer": answer,
+                "reason": "; ".join(reasons) if reasons else "OK",
+            }
+        )
+
+    print("\n=== QUESTION ANSWERING REGRESSION RESULTS ===")
+    header = f"{'#':>2} {'Status':<6} {'Patient':<14} {'Route':<6} {'Time':>6} {'Question':<46} {'Answer'}"
+    print(header)
+    print("-" * 120)
+    for r in rows_out:
+        ans_preview = r["answer"] if len(r["answer"]) <= 90 else r["answer"][:87] + "..."
+        print(
+            f"{r['idx']:>2} {r['status']:<6} {r['patient']:<14} {r['route']:<6} {r['time_s']:>5}s "
+            f"{r['question']:<46} {ans_preview}"
+        )
+        if r["status"] == "FAIL":
+            print(f"      FAIL REASON: {r['reason']}")
+            print(f"      FULL ANSWER: {r['answer']}")
+
+    passed_count = len(rows_out) - failed_count
+    print("-" * 120)
+    print(f"REGRESSION SUMMARY: {passed_count}/{len(rows_out)} PASSED, {failed_count} FAILED")
+    return 0 if failed_count == 0 else 1
+
+
 def main() -> int:
     eval_dir = Path(__file__).resolve().parent
     parser = argparse.ArgumentParser(
@@ -648,6 +796,8 @@ def main() -> int:
     parser.add_argument("--results-file", default="questions_results.csv", help="Filename for results CSV")
     parser.add_argument("--compare-v1", default="questions_results_v1.csv", help="Baseline v1 results CSV to compare against if present")
     parser.add_argument("--generate-only", action="store_true", help="Only generate questions_set.csv (0 LLM calls)")
+    parser.add_argument("--regression", action="store_true", help="Run regression cases from questions_regression.csv and print PASS/FAIL per row")
+    parser.add_argument("--regression-file", default="questions_regression.csv", help="Regression CSV filename (default: questions_regression.csv)")
     args = parser.parse_args()
 
     out_dir = args.output_dir.resolve()
@@ -666,6 +816,19 @@ def main() -> int:
     if missing:
         print(f"ERROR: Missing OPD patients for {args.email}: {', '.join(missing)}", file=sys.stderr)
         return 1
+
+    if args.regression:
+        reg_path = Path(args.regression_file)
+        if not reg_path.is_absolute():
+            reg_path = out_dir / reg_path
+        return run_regression(
+            client=client,
+            by_fhir_id=by_fhir_id,
+            regression_path=reg_path,
+            timeout=args.timeout,
+            retries=args.retries,
+        )
+
     opd_patients = [by_fhir_id[fid] for fid in OPD_FHIR_IDS]
 
     question_rows = generate_questions_set(client, opd_patients, set_path)

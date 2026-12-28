@@ -357,12 +357,10 @@ public class AiSummaryStatementParser {
                 continue;
             }
 
-            // 4. Lines WITHOUT validated citations: check missing-info pattern next
-            if (MISSING_INFO_PATTERN.matcher(statementText).find()) {
+            // 4. Lines WITHOUT validated citations: check missing-info pattern and bare Yes/No
+            if (MISSING_INFO_PATTERN.matcher(statementText).find()
+                    || BARE_YES_NO_PATTERN.matcher(statementText).matches()) {
                 statements.add(SummaryStatement.fromAi(NOT_IN_RECORD, List.of(), true));
-            } else if (BARE_YES_NO_PATTERN.matcher(statementText).matches()) {
-                // Bare "Yes" or "No" with no source tag -> unverified with explicit clinician note
-                statements.add(SummaryStatement.fromAi(statementText, List.of(), false, BARE_YES_NO_NOTE));
             } else {
                 // Uncited factual claim -> mark as unverified
                 statements.add(SummaryStatement.fromAi(statementText, List.of(), false));

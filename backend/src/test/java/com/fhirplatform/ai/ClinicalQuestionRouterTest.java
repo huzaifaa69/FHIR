@@ -258,11 +258,224 @@ class ClinicalQuestionRouterTest {
                 "When was the last visit?", List.of(), conds, meds, encs, List.of());
         assertThat(visitAnswer).isPresent();
         assertThat(visitAnswer.get().category()).isEqualTo("visits");
-        assertThat(visitAnswer.get().statements().get(0).text()).isEqualTo("Visits: 2 in total, most recent on 2026-11-18");
+        assertThat(visitAnswer.get().statements().get(0).text()).isEqualTo("2 visits in total, most recent on 2026-11-18");
         assertThat(visitAnswer.get().statements().get(0).sources()).containsExactly(
                 new SourceReference("Encounter", "enc-2", "2026-11-18"),
                 AiSummaryStatementParser.RECORD_COUNTS_SOURCE
         );
+    }
+
+    @Test
+    void routesVisitCountQuestionsUsingTotalDatabaseCountAndLatestEncounter() {
+        List<Encounter> twentySix = new java.util.ArrayList<>();
+        Instant base = Instant.parse("2026-11-16T09:00:00Z");
+        for (int i = 0; i < 26; i++) {
+            Instant start = base.minusSeconds(i * 86400L * 14L);
+            twentySix.add(new Encounter("opd7-enc-" + (26 - i), patient, "finished", "AMB", start, start.plusSeconds(1200)));
+        }
+        java.util.Collections.shuffle(twentySix);
+
+        List<String> visitQueries = List.of(
+                "How many times has he visited?",
+                "How many times has the patient been seen?",
+                "How many times has she come in?",
+                "What is the number of visits?",
+                "How often has he visited?",
+                "Total visits"
+        );
+        for (String q : visitQueries) {
+            Optional<ClinicalQuestionRouter.RoutedAnswer> ans = router.tryRoute(
+                    q, List.of(), List.of(), List.of(), twentySix, List.of());
+            assertThat(ans).withFailMessage("Expected visit routing for '%s'", q).isPresent();
+            assertThat(ans.get().category()).isEqualTo("visits");
+            SummaryStatement stmt = ans.get().statements().get(0);
+            assertThat(stmt.verified()).isTrue();
+            assertThat(stmt.text()).isEqualTo("26 visits in total, most recent on 2026-11-16");
+            assertThat(stmt.sources()).containsExactly(
+                    new SourceReference("Encounter", "opd7-enc-26", "2026-11-16"),
+                    AiSummaryStatementParser.RECORD_COUNTS_SOURCE
+            );
+        }
+
+        // Singular 1 visit
+        Optional<ClinicalQuestionRouter.RoutedAnswer> single = router.tryRoute(
+                "How many times has she come in?", List.of(), List.of(), List.of(),
+                List.of(new Encounter("enc-1", patient, "finished", "AMB", Instant.parse("2026-12-05T10:00:00Z"), Instant.parse("2026-12-05T10:20:00Z"))),
+                List.of());
+        assertThat(single).isPresent();
+        assertThat(single.get().statements().get(0).text()).isEqualTo("1 visit in total, most recent on 2026-12-05");
+
+        // Zero visits
+        Optional<ClinicalQuestionRouter.RoutedAnswer> none = router.tryRoute(
+                "Total visits", List.of(), List.of(), List.of(), List.of(), List.of());
+        assertThat(none).isPresent();
+        assertThat(none.get().statements().get(0).text()).isEqualTo("No visits recorded");
+    }
+
+    @Test
+    void routesMedicineForConditionQuestionsAndHardensSpecificMedicineParsingWithCapitalization() {
+        List<Medication> opd3Meds = List.of(
+                new Medication("opd3-med-1", patient, "active", "order", "1", "Amlodipine 5 mg Oral Tablet", "OD", ts),
+                new Medication("opd3-med-2", patient, "active", "order", "2", "Rosuvastatin 10 mg Oral Tablet", "0-0-1 at night", ts)
+        );
+        List<Observation> bpObs = List.of(
+                new Observation("opd3-obs-bp-3", patient, null, "final", "vital-signs", "85354-9", "Blood pressure", "132/84", "mmHg", ts)
+        );
+
+        // Indication / "medicine for condition" questions return full list + disclaimer (never None recorded, never hijacked by lab BP)
+        List<String> indicationQuestions = List.of(
+                "Is he taking any medicine for blood pressure?",
+                "any medicine for blood pressure",
+                "is he treated for diabetes",
+                "tablet for thyroid"
+        );
+        for (String q : indicationQuestions) {
+            Optional<ClinicalQuestionRouter.RoutedAnswer> res = router.tryRoute(
+                    q, List.of(), List.of(), opd3Meds, List.of(), bpObs);
+            assertThat(res).withFailMessage("Expected indication routing for '%s'", q).isPresent();
+            assertThat(res.get().category()).isEqualTo("medication_indication");
+            SummaryStatement stmt = res.get().statements().get(0);
+            assertThat(stmt.verified()).isTrue();
+            assertThat(stmt.text()).contains("Amlodipine 5 mg Oral Tablet OD");
+            assertThat(stmt.text()).contains("Rosuvastatin 10 mg Oral Tablet 0-0-1 at night");
+            assertThat(stmt.text()).contains(ClinicalQuestionRouter.MEDICATION_INDICATION_DISCLAIMER);
+            assertThat(stmt.text()).doesNotContain("None recorded");
+            assertThat(stmt.sources()).extracting(SourceReference::resourceId)
+                    .containsExactly("opd3-med-1", "opd3-med-2");
+        }
+
+        // Lowercase drug query is capitalized on output and lists all active meds
+        List<Medication> opd1Meds = List.of(
+                new Medication("opd1-med-1", patient, "active", "order", "1", "Metformin 500 mg Oral Tablet", "1-0-1 after food", ts),
+                new Medication("opd1-med-2", patient, "active", "order", "2", "Telmisartan 40 mg Oral Tablet", "OD", ts),
+                new Medication("opd1-med-3", patient, "active", "order", "3", "Atorvastatin 10 mg Oral Tablet", "0-0-1 at night", ts)
+        );
+        Optional<ClinicalQuestionRouter.RoutedAnswer> aspirin = router.tryRoute(
+                "does he take aspirin?", List.of(), List.of(), opd1Meds, List.of(), List.of());
+        assertThat(aspirin).isPresent();
+        assertThat(aspirin.get().category()).isEqualTo("specific_medication");
+        assertThat(aspirin.get().statements().get(0).text())
+                .startsWith("Aspirin is not listed among the active medications. Active medications:")
+                .contains("Metformin 500 mg Oral Tablet 1-0-1 after food",
+                        "Telmisartan 40 mg Oral Tablet OD",
+                        "Atorvastatin 10 mg Oral Tablet 0-0-1 at night")
+                .doesNotContain("None recorded");
+        assertThat(aspirin.get().statements().get(0).sources()).hasSize(3);
+
+        // "Is he on metformin?" matches case-insensitively with dosage
+        Optional<ClinicalQuestionRouter.RoutedAnswer> metformin = router.tryRoute(
+                "Is he on metformin?", List.of(), List.of(), opd1Meds, List.of(), List.of());
+        assertThat(metformin).isPresent();
+        assertThat(metformin.get().statements().get(0).text())
+                .isEqualTo("Yes: Metformin 500 mg Oral Tablet 1-0-1 after food");
+
+        // Rejected specific-medication candidates (for/to/with/about/against/that/which/any, embedded "?", >3 words, generic words)
+        List<String> rejectedSpecificCandidates = List.of(
+                "Is he taking for pain?",
+                "Is he taking to sleep?",
+                "Is he taking with meals?",
+                "Is he taking about two doses?",
+                "Is he taking against infection?",
+                "Is he taking that blue pill?",
+                "Is he taking which capsule?",
+                "Is he taking any metformin?",
+                "Is he taking aspirin? What about warfarin?",
+                "Is he taking one two three four?",
+                "Is he taking anything?",
+                "Is he taking drug?",
+                "Is he taking tablet?",
+                "Is he taking pill?"
+        );
+        for (String q : rejectedSpecificCandidates) {
+            Optional<ClinicalQuestionRouter.RoutedAnswer> res = router.tryRoute(
+                    q, List.of(), List.of(), opd1Meds, List.of(), List.of());
+            if (res.isPresent()) {
+                assertThat(res.get().category())
+                        .withFailMessage("Question '%s' must NOT match specific_medication", q)
+                        .isNotEqualTo("specific_medication");
+            }
+        }
+    }
+
+    @Test
+    void routesOutOfScopeTopicsToExactScopeMessageAndHandlesTrendDirectionAndWeightQuestions() {
+        List<String> outOfScopeQuestions = List.of(
+                "Does she smoke?",
+                "Does he use tobacco?",
+                "Does he drink alcohol?",
+                "Is there any family history of diabetes?",
+                "Has she had a flu vaccination?",
+                "What is his immunization status?",
+                "Has he had any surgery or procedures?",
+                "What is her occupation?",
+                "What is his diet like?",
+                "Does he exercise regularly?",
+                "Is she pregnant?"
+        );
+        for (String q : outOfScopeQuestions) {
+            Optional<ClinicalQuestionRouter.RoutedAnswer> res = router.tryRoute(
+                    q, List.of(), List.of(), List.of(), List.of(), List.of());
+            assertThat(res).withFailMessage("Expected out-of-scope routing for '%s'", q).isPresent();
+            assertThat(res.get().category()).isEqualTo("out_of_scope");
+            assertThat(res.get().statements()).hasSize(1);
+            assertThat(res.get().statements().get(0).verified()).isTrue();
+            assertThat(res.get().statements().get(0).sources()).isEmpty();
+            assertThat(res.get().statements().get(0).text())
+                    .isEqualTo("Not in the record. This app reads visits, lab results and vitals, medicines, diagnoses, allergies and appointments.");
+        }
+
+        // Direction question ("Is his creatinine getting worse?") returns readings only with zero worse/better wording
+        List<Observation> crObs = List.of(
+                new Observation("opd5-obs-cr-1", patient, null, "final", "laboratory", "2160-0", "Serum Creatinine", "1.55", "mg/dL", Instant.parse("2025-05-12T09:05:00Z")),
+                new Observation("opd5-obs-cr-2", patient, null, "final", "laboratory", "2160-0", "Serum Creatinine", "1.68", "mg/dL", Instant.parse("2025-11-08T09:35:00Z")),
+                new Observation("opd5-obs-cr-3", patient, null, "final", "laboratory", "2160-0", "Serum Creatinine", "1.74", "mg/dL", Instant.parse("2026-05-16T09:20:00Z")),
+                new Observation("opd5-obs-cr-4", patient, null, "final", "laboratory", "2160-0", "Serum Creatinine", "1.82", "mg/dL", Instant.parse("2026-11-12T09:05:00Z"))
+        );
+        Optional<ClinicalQuestionRouter.RoutedAnswer> crWorse = router.tryRoute(
+                "Is his creatinine getting worse?", List.of(), List.of(), List.of(), List.of(), crObs);
+        assertThat(crWorse).isPresent();
+        assertThat(crWorse.get().category()).isEqualTo("lab_vital");
+        assertThat(crWorse.get().statements()).hasSize(4);
+        assertThat(crWorse.get().statements()).extracting(SummaryStatement::text).containsExactly(
+                "1.82 mg/dL on 2026-11-12",
+                "1.74 mg/dL on 2026-05-16",
+                "1.68 mg/dL on 2025-11-08",
+                "1.55 mg/dL on 2025-05-12"
+        );
+        assertThat(crWorse.get().summaryText().toLowerCase())
+                .doesNotContain("worse", "better", "worsening", "improving", "high", "low", "normal", "elevated");
+
+        // Weight question ("What was his weight last time?")
+        List<Observation> wtObs = List.of(
+                new Observation("opd7-obs-38", patient, null, "final", "vital-signs", "29463-7", "Body Weight", "80.2", "kg", Instant.parse("2026-12-12T09:12:00Z"))
+        );
+        Optional<ClinicalQuestionRouter.RoutedAnswer> weightRes = router.tryRoute(
+                "What was his weight last time?", List.of(), List.of(), List.of(), List.of(), wtObs);
+        assertThat(weightRes).isPresent();
+        assertThat(weightRes.get().statements()).hasSize(1);
+        assertThat(weightRes.get().statements().get(0).text()).isEqualTo("Latest Body Weight: 80.2 kg on 2026-12-12");
+    }
+
+    @Test
+    void sortsAllergyAnswersByCriticalityHighFirstThenNewestRecordedDate() {
+        Allergy sulfamethoxazole = new Allergy("opd8-alg-2", patient, "10180", "Sulfamethoxazole", "active", "low",
+                "Skin rash", Instant.parse("2025-02-05T10:20:00Z"));
+        Allergy diclofenac = new Allergy("opd8-alg-3", patient, "3355", "Diclofenac", "active", "low",
+                "Gastric irritation", Instant.parse("2025-08-10T11:20:00Z"));
+        Allergy penicillin = new Allergy("opd8-alg-1", patient, "7980", "Penicillin", "active", "high",
+                "Anaphylaxis and facial swelling", Instant.parse("2025-02-05T10:20:00Z"));
+
+        Optional<ClinicalQuestionRouter.RoutedAnswer> res = router.tryRoute(
+                "What are all her allergies?",
+                List.of(diclofenac, sulfamethoxazole, penicillin),
+                List.of(), List.of(), List.of(), List.of());
+
+        assertThat(res).isPresent();
+        assertThat(res.get().category()).isEqualTo("allergies");
+        assertThat(res.get().statements()).hasSize(3);
+        assertThat(res.get().statements().get(0).text()).startsWith("Allergy to Penicillin (high criticality)");
+        assertThat(res.get().statements().get(1).text()).startsWith("Allergy to Diclofenac (low criticality)");
+        assertThat(res.get().statements().get(2).text()).startsWith("Allergy to Sulfamethoxazole (low criticality)");
     }
 
     @Test

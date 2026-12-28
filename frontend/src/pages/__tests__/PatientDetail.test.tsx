@@ -192,6 +192,26 @@ describe('PatientDetail', () => {
         return Promise.resolve({
           data: [
             {
+              id: 'alg-2',
+              fhirId: 'opd8-alg-2',
+              substanceCode: '10180',
+              substanceDisplay: 'Sulfamethoxazole',
+              clinicalStatus: 'active',
+              criticality: 'low',
+              reactionText: 'Skin rash',
+              recordedDate: '2025-02-05T10:20:00Z',
+            },
+            {
+              id: 'alg-3',
+              fhirId: 'opd8-alg-3',
+              substanceCode: '3355',
+              substanceDisplay: 'Diclofenac',
+              clinicalStatus: 'active',
+              criticality: 'low',
+              reactionText: 'Gastric irritation',
+              recordedDate: '2025-08-10T11:20:00Z',
+            },
+            {
               id: 'alg-1',
               fhirId: 'opd1-alg-1',
               substanceCode: '7980',
@@ -219,9 +239,16 @@ describe('PatientDetail', () => {
       expect(screen.getByText('Kulkarni, Rameshwar')).toBeInTheDocument();
     });
 
-    // High-criticality red allergy chip right under header
+    // High-criticality red allergy chip renders FIRST even if older, followed by newer low-criticality then older low
     const highChip = screen.getByTestId('allergy-chip-high');
     expect(highChip).toHaveTextContent('Penicillin (high) — Generalized skin rash and hives');
+    const bannerChips = screen
+      .getByTestId('allergy-banner')
+      .querySelectorAll('[data-testid^="allergy-chip-"]');
+    expect(bannerChips).toHaveLength(3);
+    expect(bannerChips[0]).toHaveTextContent('Penicillin (high)');
+    expect(bannerChips[1]).toHaveTextContent('Diclofenac (low)');
+    expect(bannerChips[2]).toHaveTextContent('Sulfamethoxazole (low)');
 
     // Conditions tab
     fireEvent.click(screen.getByRole('tab', { name: /Conditions/i }));
